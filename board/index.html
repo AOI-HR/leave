@@ -32,6 +32,7 @@
   header .who{font-size:12.5px;opacity:.85;text-align:right;line-height:1.35;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   header .ib{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);border-radius:9px;padding:6px 10px;color:#fff;font-size:13px;white-space:nowrap;flex:none}
   header .ib:hover{background:rgba(255,255,255,.2)}
+  header .ib.spinning{animation:sp .9s linear infinite}
   #menu{position:absolute;right:12px;top:100%;margin-top:6px;background:#fff;color:var(--ink);border-radius:12px;box-shadow:0 10px 30px rgba(30,15,60,.3);padding:6px;min-width:220px;z-index:9}
   #menu .mi{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:8px;font-size:14px}
   #menu .mi:hover{background:#f3f0fa}
@@ -108,8 +109,10 @@
   #login img{width:84px;height:84px;border-radius:20px;box-shadow:0 8px 20px rgba(30,15,60,.35)}
   #login h2{margin:14px 0 4px;color:var(--brand2);font-size:21px}
   #login p{margin:0 0 18px;color:var(--mute);font-size:13.5px;line-height:1.6}
-  #login input{width:100%;font:inherit;font-size:20px;letter-spacing:3px;text-align:center;text-transform:uppercase;padding:12px;border:2px solid var(--line);border-radius:12px;outline:none}
-  #login input:focus{border-color:var(--brand)}
+  #login .fld{width:100%;font:inherit;font-size:17px;padding:12px 14px;border:2px solid var(--line);border-radius:12px;outline:none;margin-bottom:10px;display:block}
+  #login .fld.hide{display:none}
+  #login .fld:focus{border-color:var(--brand)}
+  #login .lnk{border:0;background:none;color:var(--brand);margin-top:12px;font-size:14px;text-decoration:underline}
   #login .go{width:100%;margin-top:12px;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(135deg,#5b3f8c,#47306f)}
   #login .go:disabled{opacity:.6}
   #login .err{color:var(--bad);font-size:13.5px;min-height:20px;margin-top:10px}
@@ -151,10 +154,21 @@
   <div class="box">
     <img src="icon-192.png" alt="">
     <h2>AOI 主管看板</h2>
-    <p>請輸入系統管理員給你的登入碼<br>（英文數字，大小寫都可以）</p>
-    <form id="lf" autocomplete="off">
-      <input id="code" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="登入碼" maxlength="24">
+    <!-- 登入 -->
+    <form id="lf">
+      <p>帳號是公司信箱（只打 @ 前面也可以）<br>第一次登入請用管理員給的初始密碼</p>
+      <input id="acc" class="fld" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="帳號（公司信箱）">
+      <input id="pw" class="fld" type="password" autocomplete="current-password" placeholder="密碼">
       <button class="go" id="lgo">登入</button>
+    </form>
+    <!-- 設定／修改密碼 -->
+    <form id="pf" class="hide">
+      <p id="pfT">第一次登入，請設定你自己的密碼<br>（8～20 個字，要有英文和數字）</p>
+      <input id="oldpw" class="fld hide" type="password" autocomplete="current-password" placeholder="目前的密碼">
+      <input id="np1" class="fld" type="password" autocomplete="new-password" placeholder="新密碼">
+      <input id="np2" class="fld" type="password" autocomplete="new-password" placeholder="再輸入一次新密碼">
+      <button class="go" id="pgo">設定密碼並進入</button>
+      <button type="button" class="lnk hide" id="pcancel">取消，回到看板</button>
     </form>
     <div class="err" id="lerr"></div>
   </div>
@@ -180,7 +194,7 @@
       <div class="grp"><label>班別</label><span class="seg" id="shift"><button data-v="all">全部</button><button data-v="日班">日班</button><button data-v="夜班">夜班</button></span></div>
       <div class="grp"><label>期間</label><span class="seg" id="pd"><button data-p="d">日</button><button data-p="w">週</button><button data-p="m">月</button><button data-p="c">自訂</button></span></div>
       <div class="nav"><button class="arw" id="prev" aria-label="上一個">‹</button><input type="date" id="dt"><span id="cr" class="hide"><input type="date" id="dA" aria-label="開始日期"><span class="st">～</span><input type="date" id="dB" aria-label="結束日期"></span><button class="arw" id="next" aria-label="下一個">›</button><button class="tdy" id="tdy">今天</button></div>
-      <span class="range" id="rg"></span>
+      <span class="range"><span id="rg"></span> <span id="stale" class="st"></span></span>
     </div>
 
     <div class="kpis" id="kp"></div>
@@ -233,54 +247,104 @@ function tcol(t) { return TYPE_COL[t] || (/^產假/.test(t) ? '#26a69a' : /^喪�
 /* ===== 狀態 ===== */
 var D = null;          // 後端資料
 var S = { p: 'd', d: 0, a: 0, b: 0, plant: 'all', floor: 'all', shift: 'all' };   // a、b：自訂區間的開始、結束
-var CODE = '', DEMO = false, lastLoad = 0;
+var USER = '', TOKEN = '', DEMO = false, lastLoad = 0, PWMODE = '';
 
-/* ===== 登入 ===== */
-function normCode(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-function okCode(c) { return c.length >= 6 && c.length <= 20; }   // 系統給的 10 碼，或主管表自訂的 6～20 碼
+/* ===== 登入（帳號＋密碼；第一次用初始密碼登入後一定要改密碼） ===== */
+function post(body) {
+  body.api = 'board';
+  // 用 POST，密碼不會出現在網址上；text/plain 不會觸發 CORS 預檢
+  return fetch(API, { method: 'POST', body: JSON.stringify(body), cache: 'no-store' }).then(function (r) { return r.json(); });
+}
 function showLogin(msg) {
   $('app').classList.add('hide'); $('login').classList.remove('hide');
+  $('lf').classList.remove('hide'); $('pf').classList.add('hide');
   $('lerr').textContent = msg || '';
-  $('code').value = ''; setTimeout(function () { $('code').focus(); }, 50);
+  $('pw').value = '';
+  setTimeout(function () { ($('acc').value ? $('pw') : $('acc')).focus(); }, 50);
+}
+// mode：'first'＝第一次登入（用初始密碼）、'change'＝從選單修改密碼
+function showSetPw(mode, msg) {
+  PWMODE = mode;
+  $('app').classList.add('hide'); $('login').classList.remove('hide');
+  $('lf').classList.add('hide'); $('pf').classList.remove('hide');
+  $('oldpw').classList.toggle('hide', mode !== 'change');
+  $('pcancel').classList.toggle('hide', mode !== 'change');
+  $('pfT').innerHTML = (mode === 'change' ? '修改密碼' : '第一次登入，請設定你自己的密碼') + '<br>（8～20 個字，要有英文和數字）';
+  $('pgo').textContent = mode === 'change' ? '修改密碼' : '設定密碼並進入';
+  $('oldpw').value = $('np1').value = $('np2').value = '';
+  $('lerr').textContent = msg || '';
+  setTimeout(function () { (mode === 'change' ? $('oldpw') : $('np1')).focus(); }, 50);
+}
+function pwRuleErr(pw) {
+  if (pw.length < 8 || pw.length > 20) return '密碼要 8～20 個字';
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return '密碼要同時有英文和數字';
+  if (/\s/.test(pw)) return '密碼不能有空白';
+  return '';
 }
 $('lf').onsubmit = function (e) {
   e.preventDefault();
-  var c = normCode($('code').value);
-  if (!okCode(c)) { $('lerr').textContent = '登入碼是 6～20 個英文或數字'; return; }
+  var acc = $('acc').value.trim(), pw = $('pw').value;
+  if (!acc || !pw) { $('lerr').textContent = '請輸入帳號和密碼'; return; }
   $('lgo').disabled = true; $('lerr').textContent = '';
-  load(c, true).then(function () { $('lgo').disabled = false; });
+  call({ act: 'login', user: acc, pw: pw }, 'login').then(function (d) {
+    $('lgo').disabled = false;
+    if (d && d.needPw) { USER = acc; showSetPw('first'); }   // 初始密碼對了，先改密碼
+  });
 };
-$('code').oninput = function () {   // 只留英文數字、轉大寫（系統給的 10 碼中間的「-」可打可不打）
-  var v = this.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
-  if (v !== this.value) this.value = v;
+$('pf').onsubmit = function (e) {
+  e.preventDefault();
+  var n1 = $('np1').value, n2 = $('np2').value, err = pwRuleErr(n1);
+  if (err) { $('lerr').textContent = err; return; }
+  if (n1 !== n2) { $('lerr').textContent = '兩次輸入的新密碼不一樣'; return; }
+  var old = PWMODE === 'change' ? $('oldpw').value : $('pw').value;   // 第一次：剛剛打的初始密碼
+  if (!old) { $('lerr').textContent = '請輸入目前的密碼'; return; }
+  $('pgo').disabled = true; $('lerr').textContent = '';
+  call({ act: 'setpw', user: USER || $('acc').value.trim(), pw: old, newpw: n1 }, 'setpw').then(function (d) {
+    $('pgo').disabled = false;
+    if (d && d.ok) alert('密碼已設定好，下次請用新密碼登入');
+  });
 };
+$('pcancel').onclick = function () { $('login').classList.add('hide'); $('app').classList.remove('hide'); };
 
 /* ===== 讀資料 ===== */
-function load(code, fromLogin) {
-  $('ld').classList.remove('hide');
-  var p = DEMO ? Promise.resolve(demoData()) :
-    fetch(API + '?api=board&code=' + encodeURIComponent(code), { cache: 'no-store' }).then(function (r) { return r.json(); });
+// kind：'login'、'setpw'（錯誤顯示在登入畫面）、'data'（背景更新）
+function call(body, kind) {
+  var busy = kind !== 'data' || !D;
+  if (busy) $('ld').classList.remove('hide');
+  if (kind === 'data') $('rf').classList.add('spinning');
+  var p = DEMO ? Promise.resolve({ ok: true, token: 'demo', user: 'demo', data: demoData() }) : post(body);
   return p.then(function (d) {
-    $('ld').classList.add('hide');
+    $('ld').classList.add('hide'); $('rf').classList.remove('spinning');
     if (!d.ok) {
-      if (d.auth) { ls('boardCode', null); CODE = ''; showLogin(d.msg); }
-      else if (fromLogin) $('lerr').textContent = d.msg;
-      else alert(d.msg);
-      return;
+      if (d.needPw) return d;
+      if (kind === 'data') {
+        if (d.auth) { logout(); showLogin(d.msg); } else if (!D) showLogin(d.msg); else alert(d.msg);
+      } else $('lerr').textContent = d.msg;
+      return d;
     }
-    CODE = code; if (!DEMO) ls('boardCode', code);
+    USER = d.user; TOKEN = d.token; $('stale').textContent = '';
+    if (!DEMO) { ls('boardUser', USER); ls('boardToken', TOKEN); try { ls('boardData', JSON.stringify(d.data)); } catch (e) {} }
     lastLoad = Date.now();
-    var first = !D;
-    prep(d);
-    if (first) { S.d = D.todayN; setC(D.todayN - 3, D.todayN); restoreView(); }
-    $('login').classList.add('hide'); $('app').classList.remove('hide');
-    render();
-    showInstallHint();
+    show(d.data);
+    return d;
   }).catch(function (e) {
-    $('ld').classList.add('hide');
+    $('ld').classList.add('hide'); $('rf').classList.remove('spinning');
     var m = '連不上伺服器，請確認網路後再試（' + e.message + '）';
-    if (fromLogin || !D) { if (!D && !fromLogin) showLogin(m); else $('lerr').textContent = m; } else alert(m);
+    if (kind !== 'data') $('lerr').textContent = m; else if (!D) showLogin(m); else $('stale').textContent = '（無法更新：沒有網路）';
   });
+}
+function refresh(fresh) { if (USER && TOKEN) return call({ act: 'data', user: USER, token: TOKEN, fresh: !!fresh }, 'data'); }
+function show(data) {
+  var first = !D;
+  prep(data);
+  if (first) { S.d = D.todayN; setC(D.todayN - 3, D.todayN); restoreView(); }
+  $('login').classList.add('hide'); $('app').classList.remove('hide');
+  render();
+  showInstallHint();
+}
+function logout() {
+  ['boardToken', 'boardData'].forEach(function (k) { ls(k, null); });
+  TOKEN = ''; D = null;
 }
 
 // 整理資料：日期轉日數、補齊樓層清單
@@ -516,7 +580,7 @@ $('dB').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { setC(S
 $('dt').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { S.d = clampD(n); render(); } };
 function clampD(n) { return Math.max(D.fromN, Math.min(D.todayN + 90, n)); }
 $('gt').onclick = function (e) { var tr = e.target.closest('tr[data-p]'); if (tr) { S.plant = tr.dataset.p; S.floor = tr.dataset.f; render(); } };
-$('rf').onclick = function () { load(CODE); };
+$('rf').onclick = function () { refresh(true); };
 var tip = $('tip');
 $('tr').onmousemove = function (e) {
   var t = e.target.getAttribute && e.target.getAttribute('data-t');
@@ -531,9 +595,10 @@ $('mb').onclick = function (e) {
   var m = $('menu');
   if (!m.classList.contains('hide')) { m.classList.add('hide'); return; }
   m.innerHTML = '<div class="meta"><b>' + esc(D.me.name) + '</b>（' + esc(D.me.role) + '）<br>可看範圍：' + esc(D.me.scope) + '</div>' +
-    (DEMO ? '' : '<button class="mi" id="mOut">登出（換登入碼）</button>');
+    (DEMO ? '' : '<button class="mi" id="mPw">修改密碼</button><button class="mi" id="mOut">登出</button>');
   m.classList.remove('hide');
-  if ($('mOut')) $('mOut').onclick = function () { if (confirm('確定登出？下次要重新輸入登入碼。')) { ls('boardCode', null); location.replace(location.pathname); } };
+  if ($('mPw')) $('mPw').onclick = function () { m.classList.add('hide'); showSetPw('change'); };
+  if ($('mOut')) $('mOut').onclick = function () { if (confirm('確定登出？下次要重新輸入帳號密碼。')) { logout(); location.replace(location.pathname); } };
 };
 document.addEventListener('click', function (e) { if (!e.target.closest('#menu')) $('menu').classList.add('hide'); });
 
@@ -556,8 +621,8 @@ function restoreView() {
 var rzT; window.addEventListener('resize', function () { clearTimeout(rzT); rzT = setTimeout(function () { if (D && !$('app').classList.contains('hide')) render(); }, 200); });
 
 // 自動更新
-setInterval(function () { if (CODE && document.visibilityState === 'visible' && Date.now() - lastLoad > REFRESH_MIN * 6e4) load(CODE); }, 30000);
-document.addEventListener('visibilitychange', function () { if (CODE && document.visibilityState === 'visible' && Date.now() - lastLoad > 2 * 6e4) load(CODE); });
+setInterval(function () { if (TOKEN && D && document.visibilityState === 'visible' && Date.now() - lastLoad > REFRESH_MIN * 6e4) refresh(); }, 30000);
+document.addEventListener('visibilitychange', function () { if (TOKEN && D && document.visibilityState === 'visible' && Date.now() - lastLoad > 2 * 6e4) refresh(); });
 
 /* ===== 安裝成 APP ===== */
 var ua = navigator.userAgent;
@@ -570,8 +635,7 @@ window.addEventListener('appinstalled', function () { $('instBtn').classList.add
 function showInstallHint() {
   if (standalone || DEMO || !isIOS || !/Safari/.test(ua) || /CriOS|FxiOS|EdgiOS/.test(ua)) return;
   if (Date.now() - Number(ls('insOff') || 0) < 7 * 864e5) return;
-  var c = CODE;
-  $('ins').innerHTML = '<div><b>加到主畫面當 APP 用：</b>點 Safari 下方的分享按鈕 → 「加入主畫面」。<br>第一次從主畫面開啟時要再輸入一次登入碼 <code>' + c + '</code>，請先記下來。</div><button class="x" aria-label="關閉">×</button>';
+  $('ins').innerHTML = '<div><b>加到主畫面當 APP 用：</b>點 Safari 下方的分享按鈕 → 「加入主畫面」。<br>第一次從主畫面開啟時要再登入一次（帳號 <code>' + esc(USER.split('@')[0]) + '</code> ＋ 你設的密碼）。</div><button class="x" aria-label="關閉">×</button>';
   $('ins').classList.remove('hide');
   $('ins').querySelector('.x').onclick = function () { $('ins').classList.add('hide'); ls('insOff', String(Date.now())); };
 }
@@ -627,12 +691,28 @@ function demoData() {
   var qs = new URLSearchParams(location.search);
   // LINE 內建瀏覽器：改用手機的瀏覽器開
   if (/ Line\//i.test(ua) && !qs.has('openExternalBrowser')) { qs.set('openExternalBrowser', '1'); location.replace(location.pathname + '?' + qs.toString()); return; }
-  if (qs.get('demo') === '1') { DEMO = true; $('demoTag').classList.remove('hide'); load('DEMO'); return; }
-  // 連結帶登入碼（?c=XXXXXXXXXX）：記下來後從網址拿掉，避免截圖或轉傳時外流
-  var c = normCode(qs.get('c'));
-  if (c) { ls('boardCode', c); history.replaceState(null, '', location.pathname); }
-  c = c || normCode(ls('boardCode'));
-  if (okCode(c)) load(c); else showLogin();
+  if (qs.get('demo') === '1') { DEMO = true; $('demoTag').classList.remove('hide'); call({}, 'login'); return; }
+  USER = ls('boardUser') || ''; TOKEN = ls('boardToken') || '';
+  // 管理員給的連結（?u=帳號&c=初始密碼）：帶入登入畫面，從網址拿掉避免外流；登入後會要求改密碼
+  var u = qs.get('u'), c = qs.get('c');
+  if (u || c) {
+    history.replaceState(null, '', location.pathname);
+    if (u && c && !(TOKEN && USER.split('@')[0] === u.toLowerCase())) {
+      showLogin(); $('acc').value = u; $('pw').value = c;
+      $('lf').requestSubmit ? $('lf').requestSubmit() : $('lf').onsubmit(new Event('submit'));
+      return;
+    }
+  }
+  if (USER && TOKEN) {
+    // 先顯示上次的資料（馬上看得到），同時在背景抓最新的
+    var cached = null;
+    try { cached = JSON.parse(ls('boardData') || 'null'); } catch (e) {}
+    if (cached) { show(cached); $('stale').textContent = '（更新中…）'; }
+    refresh();
+  } else {
+    if (USER) $('acc').value = USER.split('@')[0];
+    showLogin();
+  }
 })();
 </script>
 </body>
