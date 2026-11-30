@@ -89,6 +89,8 @@
   .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;color:#fff;white-space:nowrap}
   .late{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;background:#fde7e7;color:var(--bad);font-weight:700}
   .st{font-size:12px;color:var(--mute)}
+  .why{font-size:12.5px;color:var(--ink);white-space:normal;max-width:320px;margin-top:2px;line-height:1.5}
+  .why.late-why{color:var(--bad)}
   .scroll{max-height:420px;overflow:auto;-webkit-overflow-scrolling:touch}
   .hb{display:grid;grid-template-columns:84px 1fr 104px;gap:8px;align-items:center;margin:9px 0;font-size:13px}
   .hb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -149,9 +151,9 @@
   <div class="box">
     <img src="icon-192.png" alt="">
     <h2>AOI 主管看板</h2>
-    <p>請輸入系統管理員給你的登入碼<br>（10 碼英文數字，大小寫都可以）</p>
+    <p>請輸入系統管理員給你的登入碼<br>（英文數字，大小寫都可以）</p>
     <form id="lf" autocomplete="off">
-      <input id="code" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX" maxlength="14">
+      <input id="code" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="登入碼" maxlength="24">
       <button class="go" id="lgo">登入</button>
     </form>
     <div class="err" id="lerr"></div>
@@ -235,6 +237,7 @@ var CODE = '', DEMO = false, lastLoad = 0;
 
 /* ===== 登入 ===== */
 function normCode(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function okCode(c) { return c.length >= 6 && c.length <= 20; }   // 系統給的 10 碼，或主管表自訂的 6～20 碼
 function showLogin(msg) {
   $('app').classList.add('hide'); $('login').classList.remove('hide');
   $('lerr').textContent = msg || '';
@@ -243,13 +246,13 @@ function showLogin(msg) {
 $('lf').onsubmit = function (e) {
   e.preventDefault();
   var c = normCode($('code').value);
-  if (c.length !== 10) { $('lerr').textContent = '登入碼是 10 碼英文數字'; return; }
+  if (!okCode(c)) { $('lerr').textContent = '登入碼是 6～20 個英文或數字'; return; }
   $('lgo').disabled = true; $('lerr').textContent = '';
   load(c, true).then(function () { $('lgo').disabled = false; });
 };
-$('code').oninput = function () {   // 自動加上中間的「-」
-  var c = normCode(this.value).slice(0, 10);
-  this.value = c.length > 5 ? c.slice(0, 5) + '-' + c.slice(5) : c;
+$('code').oninput = function () {   // 只留英文數字、轉大寫（系統給的 10 碼中間的「-」可打可不打）
+  var v = this.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  if (v !== this.value) this.value = v;
 };
 
 /* ===== 讀資料 ===== */
@@ -476,7 +479,9 @@ function render() {
     var when = same(l) ? (S.p === 'd' ? '' : md(l.sN) + ' ') + l.s.slice(11) + '–' + l.e.slice(11) : md(l.sN) + ' ' + l.s.slice(11) + ' ～ ' + md(l.eN) + ' ' + l.e.slice(11);
     return '<tr><td>' + esc(l.floor || '—') + (S.plant === 'all' ? '<div class="st">' + esc(l.plant) + '</div>' : '') + '</td><td><b>' + esc(l.name) + '</b><div class="st">' + esc(l.shift) + '</div></td>' +
       '<td><span class="pill" style="background:' + tcol(l.type) + '">' + esc(l.type) + '</span>' + (l.late ? ' <span class="late">補請</span>' : '') + '</td>' +
-      '<td class="wrap">' + when + '<div class="st">' + fmtH(x.h) + ' 小時・' + l.st + '</div></td></tr>';
+      '<td class="wrap">' + when + '<div class="st">' + fmtH(x.h) + ' 小時・' + l.st + '</div>' +
+      (l.why ? '<div class="why">事由：' + esc(l.why) + '</div>' : '') +
+      (l.lateWhy ? '<div class="why late-why">補請原因：' + esc(l.lateWhy) + '</div>' : '') + '</td></tr>';
   }).join('');
   var ph = s.pm.slice().sort(function (a, b) { return a.dN - b.dN; }).map(function (x) {
     return '<tr><td>' + esc(x.floor || '—') + (S.plant === 'all' ? '<div class="st">' + esc(x.plant) + '</div>' : '') + '</td><td><b>' + esc(x.name) + '</b><div class="st">' + esc(x.shift) + '</div></td>' +
@@ -565,7 +570,7 @@ window.addEventListener('appinstalled', function () { $('instBtn').classList.add
 function showInstallHint() {
   if (standalone || DEMO || !isIOS || !/Safari/.test(ua) || /CriOS|FxiOS|EdgiOS/.test(ua)) return;
   if (Date.now() - Number(ls('insOff') || 0) < 7 * 864e5) return;
-  var c = CODE.slice(0, 5) + '-' + CODE.slice(5);
+  var c = CODE;
   $('ins').innerHTML = '<div><b>加到主畫面當 APP 用：</b>點 Safari 下方的分享按鈕 → 「加入主畫面」。<br>第一次從主畫面開啟時要再輸入一次登入碼 <code>' + c + '</code>，請先記下來。</div><button class="x" aria-label="關閉">×</button>';
   $('ins').classList.remove('hide');
   $('ins').querySelector('.x').onclick = function () { $('ins').classList.add('hide'); ls('insOff', String(Date.now())); };
@@ -604,7 +609,9 @@ function demoData() {
         if (!day && et === '00:30') en = n + 1;
         var by = {}; by[ymd(n)] = full ? 8 : 4;
         leaves.push({ emp: s.emp, name: s.name, plant: s.plant, floor: s.floor, shift: s.shift, type: type, s: ymd(n) + ' ' + st, e: ymd(en) + ' ' + et,
-          st: n >= today - 1 ? '待審核' : '已匯出', late: R() < .12 && n <= today ? 1 : 0, by: by });
+          st: n >= today - 1 ? '待審核' : '已匯出', late: 0, by: by, why: ['家裡有事', '看醫生', '小孩生病', '辦理證件', '身體不適', ''][Math.floor(R() * 6)], lateWhy: '' });
+        var L = leaves[leaves.length - 1];
+        if (R() < .12 && n <= today) { L.late = 1; L.lateWhy = ['早上突然發燒', '家人臨時送醫', '交通事故'][Math.floor(R() * 3)]; }
       }
       if (n <= today && R() < .004) punches.push({ emp: s.emp, name: s.name, plant: s.plant, floor: s.floor, shift: s.shift, d: ymd(n), kind: R() < .5 ? '上班忘刷' : '下班忘刷' });
     });
@@ -625,7 +632,7 @@ function demoData() {
   var c = normCode(qs.get('c'));
   if (c) { ls('boardCode', c); history.replaceState(null, '', location.pathname); }
   c = c || normCode(ls('boardCode'));
-  if (c.length === 10) load(c); else showLogin();
+  if (okCode(c)) load(c); else showLogin();
 })();
 </script>
 </body>
