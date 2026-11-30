@@ -99,6 +99,18 @@
   .hb i b{display:block;height:100%}
   .hb em{font-style:normal;text-align:right;color:var(--mute);font-variant-numeric:tabular-nums}
   .note{color:var(--mute);font-size:12.5px;margin:6px 0 0;line-height:1.7}
+  /* 點名 */
+  details.rl{border:1px solid var(--line);border-radius:10px;margin:8px 0;background:#fcfbfe}
+  details.rl summary{cursor:pointer;padding:10px 12px;line-height:1.6;list-style-position:inside}
+  details.rl[open] summary{border-bottom:1px solid var(--line)}
+  .rlb{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;padding:10px 12px}
+  .rp{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff;cursor:pointer}
+  .rp input{width:20px;height:20px;flex:none}
+  .rp span{display:flex;flex-direction:column;line-height:1.3} .rp small{color:var(--mute);font-size:11.5px}
+  .rp:has(input:checked){border-color:var(--good);background:#eef8f0}
+  .rla{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 12px 12px}
+  .rla button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px}
+  .rla .rgo{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:700}
   .empty{color:var(--mute);padding:18px 4px;text-align:center}
   .tip{position:fixed;pointer-events:none;background:#27223a;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;display:none;z-index:20}
 
@@ -192,11 +204,14 @@
     <div class="bar">
       <div class="grp" id="plantG"><label>廠別</label><select id="plant"></select></div>
       <div class="grp" id="floorG"><label>樓層</label><span class="chips" id="floor"></span></div>
+      <div class="grp hide" id="groupG"><label>組別</label><span class="chips" id="group"></span></div>
       <div class="grp"><label>班別</label><span class="seg" id="shift"><button data-v="all">全部</button><button data-v="日班">日班</button><button data-v="夜班">夜班</button></span></div>
       <div class="grp"><label>期間</label><span class="seg" id="pd"><button data-p="d">日</button><button data-p="w">週</button><button data-p="m">月</button><button data-p="c">自訂</button></span></div>
       <div class="nav"><button class="arw" id="prev" aria-label="上一個">‹</button><input type="date" id="dt"><span id="cr" class="hide"><input type="date" id="dA" aria-label="開始日期"><span class="st">～</span><input type="date" id="dB" aria-label="結束日期"></span><button class="arw" id="next" aria-label="下一個">›</button><button class="tdy" id="tdy">今天</button></div>
       <span class="range"><span id="rg"></span> <span id="stale" class="st"></span></span>
     </div>
+
+    <div class="card hide" id="roll" style="margin-top:14px"></div>
 
     <div class="kpis" id="kp"></div>
 
@@ -247,7 +262,7 @@ function tcol(t) { return TYPE_COL[t] || (/^產假/.test(t) ? '#26a69a' : /^喪�
 
 /* ===== 狀態 ===== */
 var D = null;          // 後端資料
-var S = { p: 'd', d: 0, a: 0, b: 0, plant: 'all', floor: 'all', shift: 'all' };   // a、b：自訂區間的開始、結束
+var S = { p: 'd', d: 0, a: 0, b: 0, plant: 'all', floor: 'all', group: 'all', shift: 'all' };   // a、b：自訂區間的開始、結束
 var USER = '', TOKEN = '', DEMO = false, lastLoad = 0, PWMODE = '';
 
 /* ===== 登入（帳號＋密碼；第一次用初始密碼登入後一定要改密碼） ===== */
@@ -330,6 +345,7 @@ function call(body, kind) {
     $('ld').classList.add('hide'); $('rf').classList.remove('spinning');
     if (!d.ok) {
       if (d.needPw) return d;
+      if (kind === 'roll') { if (d.auth) { logout(); showLogin(d.msg); } else alert(d.msg); return d; }
       if (kind === 'data') {
         if (d.auth) { logout(); showLogin(d.msg); } else if (!D) showLogin(d.msg); else alert(d.msg);
       } else $('lerr').textContent = d.msg;
@@ -343,7 +359,7 @@ function call(body, kind) {
   }).catch(function (e) {
     $('ld').classList.add('hide'); $('rf').classList.remove('spinning');
     var m = '連不上伺服器，請確認網路後再試（' + e.message + '）';
-    if (kind !== 'data') $('lerr').textContent = m; else if (!D) showLogin(m); else $('stale').textContent = '（無法更新：沒有網路）';
+    if (kind === 'roll') alert(m); else if (kind !== 'data') $('lerr').textContent = m; else if (!D) showLogin(m); else $('stale').textContent = '（無法更新：沒有網路）';
   });
 }
 function refresh(fresh) { if (USER && TOKEN) return call({ act: 'data', user: USER, token: TOKEN, fresh: !!fresh }, 'data'); }
@@ -375,16 +391,22 @@ function prep(d) {
   d.leaves.forEach(function (l) { add(l.plant, l.floor); });
   d.floorList = fl;
   d.plants = []; fl.forEach(function (f) { if (d.plants.indexOf(f[0]) < 0) d.plants.push(f[0]); });
-  // 人員：[廠別, 樓層, 班別, 休息日字串, 到職日]
-  d.people = d.people.map(function (p) { return { plant: p[0], floor: p[1], shift: p[2], rest: p[3], hire: p[4] }; });
+  // 人員：[廠別, 樓層, 班別, 休息日字串, 到職日, 組別, 員編, 姓名]
+  d.people = d.people.map(function (p) { return { plant: p[0], floor: p[1], shift: p[2], rest: p[3], hire: p[4], group: p[5] || '', emp: p[6] || '', name: p[7] || '' }; });
+  d.leaves.forEach(function (l) { l.group = l.group || ''; });
+  d.punches.forEach(function (x) { x.group = x.group || ''; });
+  d.rolls = (d.rolls || []).map(function (x) { x.dN = dn(x.d); x.group = x.group || ''; return x; });
+  d.rollDeadline = d.rollDeadline || {};
   D = d;
 }
 
 /* ===== 計算 ===== */
 function match(x, f) {
   f = f || S;
-  return (f.plant === 'all' || x.plant === f.plant) && (f.floor === 'all' || x.floor === f.floor) && (f.shift === 'all' || x.shift === f.shift);
+  return (f.plant === 'all' || x.plant === f.plant) && (f.floor === 'all' || x.floor === f.floor) &&
+    (!f.group || f.group === 'all' || (x.group || '') === f.group) && (f.shift === 'all' || x.shift === f.shift);
 }
+function gName(g) { return g ? g + '組' : '未分組'; }
 function hOf(shift) { return (D.shiftH && D.shiftH[shift]) || 8; }
 // 某一天要上班的人（扣輪休日、還沒到職）
 function onDuty(p, n) { return (!p.hire || p.hire <= n) && p.rest.indexOf(String(wd(n))) < 0; }
@@ -412,8 +434,11 @@ function stats(a, b, f) {
     rows.push({ l: l, h: lh });
   });
   var pm = D.punches.filter(function (x) { return match(x, f) && x.dN >= a && x.dN <= b; });
+  // 曠職：點名沒到的，整班算缺勤
+  var abs = D.rolls.filter(function (x) { return x.res === '曠職' && x.dN >= a && x.dN <= b && match(x, f); });
+  var absH = 0; abs.forEach(function (x) { absH += hOf(x.shift); });
   return { hc: ppl.length, duty: dutyFirst, due: due, days: days, h: h, cnt: cntL, ppl: Object.keys(who).length, full: Object.keys(full).length,
-    byT: byT, rows: rows, late: late, pm: pm, rate: due ? Math.max(0, (1 - h / due) * 100) : null };
+    byT: byT, rows: rows, late: late, pm: pm, abs: abs, absH: absH, rate: due ? Math.max(0, (1 - (h + absH) / due) * 100) : null };
 }
 function rangeOf(p, n) {
   if (p === 'c') return [S.a, S.b];   // 自訂區間
@@ -484,6 +509,11 @@ function render() {
     .filter(function (f, i, a) { return a.indexOf(f) === i; });
   $('floorG').classList.toggle('hide', S.plant === 'all' || fls.length < 2);
   $('floor').innerHTML = ['all'].concat(fls).map(function (f) { return '<button data-f="' + esc(f) + '" class="' + (S.floor === f ? 'on' : '') + '">' + (f === 'all' ? '全部' : esc(f || '未填')) + '</button>'; }).join('');
+  // 組別：選了樓層才出現（組長只看得到自己的組）
+  var gps = S.floor === 'all' ? [] : groupsOf(S.plant, S.floor);
+  if (gps.indexOf(S.group) < 0) S.group = 'all';
+  $('groupG').classList.toggle('hide', !(gps.length > 1 || (gps.length === 1 && gps[0])));
+  $('group').innerHTML = ['all'].concat(gps).map(function (g) { return '<button data-g="' + esc(g) + '" class="' + (S.group === g ? 'on' : '') + '">' + (g === 'all' ? '全部' : esc(gName(g))) + '</button>'; }).join('');
   [].forEach.call($('shift').children, function (b) { b.className = b.dataset.v === S.shift ? 'on' : ''; });
   [].forEach.call($('pd').children, function (b) { b.className = b.dataset.p === S.p ? 'on' : ''; });
   $('dt').value = ymd(S.d, '-');
@@ -496,14 +526,15 @@ function render() {
   var r = rangeOf(S.p, S.d), s = stats(r[0], r[1]);
   var len = r[1] - r[0] + 1;
   var pr = cus ? [S.a - len, S.a - 1] : rangeOf(S.p, shift(S.p, S.d, -1)), pv = stats(pr[0], pr[1]);
-  var who = (S.plant === 'all' ? '全部廠別' : S.plant + (S.floor === 'all' ? '' : ' ' + (S.floor || '未填樓層'))) + (S.shift === 'all' ? '' : '・' + S.shift);
+  var who = (S.plant === 'all' ? '全部廠別' : S.plant + (S.floor === 'all' ? '' : ' ' + (S.floor || '未填樓層')) + (S.group === 'all' ? '' : ' ' + gName(S.group))) + (S.shift === 'all' ? '' : '・' + S.shift);
   var isToday = S.p === 'd' && S.d === D.todayN;
   $('rg').textContent = who + '｜' + (S.p === 'd' ? ymd(r[0]) + '（' + WK[wd(r[0])] + '）' + (isToday ? ' 今天' : S.d > D.todayN ? ' 預計' : '') : ymd(r[0]) + ' ～ ' + ymd(r[1]) + (cus ? '（' + len + ' 天）' : ''));
 
   // 指標卡
   var delta = (s.rate != null && pv.rate != null) ? s.rate - pv.rate : null;
   var noStaff = !s.hc;
-  var lateTotal = s.late + s.pm.length;
+  var lateTotal = s.late + s.pm.length + s.abs.length;
+  var rollInfo = isToday ? renderRoll() : (($('roll').classList.add('hide')), null);
   $('kp').innerHTML =
     tile('出勤率' + (S.d > D.todayN || (S.p !== 'd' && r[1] > D.todayN) ? '（含預排假）' : ''),
       s.rate == null ? '—' : s.rate.toFixed(1) + '<small>%</small>',
@@ -511,11 +542,12 @@ function render() {
         : (delta == null ? '目標 ' + TARGET + '%' : '比上一' + unit + ' ' + (delta >= 0 ? '<span class="up">▲ ' : '<span class="dn">▼ ') + Math.abs(delta).toFixed(1) + '</span>・目標 ' + TARGET + '%'),
       s.rate != null ? col(s.rate) : '') +
     (S.p === 'd'
-      ? tile('應到 / 預計實到', s.duty + ' / ' + (s.duty - s.full) + '<small>人</small>', '整天請假 ' + s.full + ' 人・部分時段 ' + Math.max(0, s.ppl - s.full) + ' 人')
+      ? tile('應到 / 實到', s.duty + ' / ' + Math.max(0, s.duty - s.full - s.abs.length) + '<small>人</small>', '整天請假 ' + s.full + ' 人・曠職 ' + s.abs.length + ' 人' +
+          (rollInfo && rollInfo.todo ? '<br><span class="dn">還有 ' + rollInfo.todo + ' 組沒點名，實到可能偏高</span>' : ''))
       : tile('應出勤', fmtH(s.due) + '<small>小時</small>', s.hc + ' 人・' + s.days + ' 個上班日')) +
     tile(S.p === 'd' ? (isToday ? '今日請假' : '當日請假') : '請假人次', (S.p === 'd' ? s.ppl : s.cnt) + '<small>' + (S.p === 'd' ? '人' : '人次') + '</small>',
       '共 ' + fmtH(s.h) + ' 小時' + (S.p === 'd' ? '' : '・' + s.ppl + ' 人請過假')) +
-    tile('需要注意', lateTotal + '<small>件</small>', '補請 ' + s.late + ' 件・忘刷 ' + s.pm.length + ' 件', lateTotal ? 'var(--bad)' : '');
+    tile('需要注意', lateTotal + '<small>件</small>', '曠職 ' + s.abs.length + '・補請 ' + s.late + '・忘刷 ' + s.pm.length, lateTotal ? 'var(--bad)' : '');
 
   // 趨勢
   $('trT').textContent = cus ? '選取期間' + (len <= 62 ? '每天' : '每週') + '一點' :
@@ -531,25 +563,31 @@ function render() {
   }).join('') + '<p class="note">共 ' + fmtH(s.h) + ' 小時</p>' : '<div class="empty">這段期間沒有人請假</div>';
 
   // 各樓層
-  var html = '<thead><tr><th>廠別</th><th>樓層</th><th class="n">人數</th><th class="n mh">' + (S.p === 'd' ? '應到' : '應出勤(時)') + '</th><th class="n">請假(時)</th><th class="n mh">人次</th><th>出勤率</th></tr></thead><tbody>';
+  var html = '<thead><tr><th>廠別</th><th>樓層／組別</th><th class="n mh">人數</th><th class="n mh">' + (S.p === 'd' ? '應到' : '應出勤(時)') + '</th><th class="n">請假(時)</th><th class="n">曠職</th><th>出勤率</th></tr></thead><tbody>';
   var plants = S.plant === 'all' ? D.plants : [S.plant];
-  function row(cls, pl, fl, l1, l2) {
-    var t = stats(r[0], r[1], { plant: pl, floor: fl, shift: S.shift });
-    var sel = S.plant === pl && S.floor === fl;
-    return '<tr class="click ' + cls + (sel ? ' sel' : '') + '" data-p="' + esc(pl) + '" data-f="' + esc(fl) + '"><td>' + esc(l1) + '</td><td>' + esc(l2) + '</td><td class="n">' + t.hc + '</td><td class="n mh">' +
-      (S.p === 'd' ? t.duty : fmtH(t.due)) + '</td><td class="n">' + fmtH(t.h) + '</td><td class="n mh">' + t.cnt + '</td><td>' + rateBar(t.rate) + '</td></tr>';
+  function row(cls, pl, fl, gp, l1, l2) {
+    var t = stats(r[0], r[1], { plant: pl, floor: fl, group: gp, shift: S.shift });
+    var sel = S.plant === pl && S.floor === fl && S.group === gp;
+    return '<tr class="click ' + cls + (sel ? ' sel' : '') + '" data-p="' + esc(pl) + '" data-f="' + esc(fl) + '" data-g="' + esc(gp) + '"><td>' + esc(l1) + '</td><td>' + esc(l2) + '</td><td class="n mh">' + t.hc + '</td><td class="n mh">' +
+      (S.p === 'd' ? t.duty : fmtH(t.due)) + '</td><td class="n">' + fmtH(t.h) + '</td><td class="n"' + (t.abs.length ? ' style="color:var(--bad);font-weight:700"' : '') + '>' + t.abs.length + '</td><td>' + rateBar(t.rate) + '</td></tr>';
   }
   plants.forEach(function (pl) {
-    var fl = D.floorList.filter(function (f) { return f[0] === pl; });
-    fl.forEach(function (f) { html += row('', pl, f[1], pl, f[1] || '未填'); });
-    if (fl.length > 1) html += row('sub', pl, 'all', pl, '小計');
+    var fl = D.floorList.filter(function (f) { return f[0] === pl && (S.plant === 'all' || S.floor === 'all' || f[1] === S.floor); });
+    fl.forEach(function (f) {
+      var gs = groupsOf(pl, f[1]);
+      if (gs.length > 1 || (gs.length === 1 && gs[0])) {
+        gs.forEach(function (g) { html += row('', pl, f[1], g, pl, (f[1] || '未填') + ' ' + gName(g)); });
+        html += row('sub', pl, f[1], 'all', pl, (f[1] || '未填') + ' 小計');
+      } else html += row('', pl, f[1], 'all', pl, f[1] || '未填');
+    });
+    if (fl.length > 1) html += row('sub', pl, 'all', 'all', pl, '小計');
   });
-  if (plants.length > 1) html += row('tot', 'all', 'all', '全部', '合計');
+  if (plants.length > 1) html += row('tot', 'all', 'all', 'all', '全部', '合計');
   $('gt').innerHTML = html + '</tbody>';
 
   // 名單
   var rows = s.rows.slice().sort(function (a, b) { return a.l.s < b.l.s ? -1 : a.l.s > b.l.s ? 1 : (a.l.plant + a.l.floor).localeCompare(b.l.plant + b.l.floor); });
-  $('lsT').innerHTML = (S.p === 'd' ? (isToday ? '今日' : md(S.d) + ' ') + '請假名單' : (cus ? '這段期間' : '這' + unit) + '請假明細') + ' <small>' + rows.length + ' 筆' + (s.pm.length ? '・忘刷 ' + s.pm.length + ' 筆' : '') + '</small>';
+  $('lsT').innerHTML = (S.p === 'd' ? (isToday ? '今日' : md(S.d) + ' ') + '請假名單' : (cus ? '這段期間' : '這' + unit) + '請假明細') + ' <small>' + rows.length + ' 筆' + (s.abs.length ? '・曠職 ' + s.abs.length + ' 筆' : '') + (s.pm.length ? '・忘刷 ' + s.pm.length + ' 筆' : '') + '</small>';
   var same = function (l) { return l.s.slice(0, 10) === l.e.slice(0, 10); };
   var lh = rows.map(function (x) {
     var l = x.l;
@@ -564,17 +602,85 @@ function render() {
     return '<tr><td>' + esc(x.floor || '—') + (S.plant === 'all' ? '<div class="st">' + esc(x.plant) + '</div>' : '') + '</td><td><b>' + esc(x.name) + '</b><div class="st">' + esc(x.shift) + '</div></td>' +
       '<td><span class="pill" style="background:#8e8a99">' + esc(x.kind || '忘刷') + '</span></td><td class="wrap">' + md(x.dN) + '</td></tr>';
   }).join('');
-  $('ls').innerHTML = (lh || ph) ? '<thead><tr><th>樓層</th><th>姓名</th><th>假別</th><th>時間</th></tr></thead><tbody>' + lh + ph + '</tbody>'
+  var ah = s.abs.slice().sort(function (a, b) { return a.dN - b.dN; }).map(function (x) {
+    return '<tr><td>' + esc(x.floor || '—') + '<div class="st">' + esc(gName(x.group)) + (S.plant === 'all' ? '・' + esc(x.plant) : '') + '</div></td><td><b>' + esc(x.name) + '</b><div class="st">' + esc(x.shift) + '</div></td>' +
+      '<td><span class="pill" style="background:#c5221f">曠職</span></td><td class="wrap">' + md(x.dN) + ' 整班<div class="st">點名：' + esc(x.by) + ' ' + esc(String(x.at).slice(11)) + '</div></td></tr>';
+  }).join('');
+  $('ls').innerHTML = (lh || ph || ah) ? '<thead><tr><th>樓層</th><th>姓名</th><th>假別</th><th>時間</th></tr></thead><tbody>' + ah + lh + ph + '</tbody>'
     : '<tbody><tr><td class="empty">沒有人請假</td></tr></tbody>';
 
   $('foot').innerHTML = '出勤率 ＝（應出勤時數 − 請假時數）÷ 應出勤時數。應出勤：人員表上這個範圍的人，扣掉輪休日、還沒到職的日子，日班、夜班每天 ' + hOf('日班') + ' 小時。' +
-    '請假：待審核＋已匯出的假單（不符規定的不算），依班別上班時間逐日計算。曠職、遲到沒有打卡資料，所以不在內。<br>資料更新：' + esc(D.now) + '（每 ' + REFRESH_MIN + ' 分鐘自動更新，也可按右上 ⟳）';
+    '請假：待審核＋已匯出的假單（不符規定的不算），依班別上班時間逐日計算。曠職：組長點名沒勾到的人，整班算缺勤（沒點名的組不會有曠職）。遲到沒有打卡資料，所以不在內。<br>資料更新：' + esc(D.now) + '（每 ' + REFRESH_MIN + ' 分鐘自動更新，也可按右上 ⟳）';
   saveView();
 }
 
+// 某廠某樓有哪些組（人員表的「組別」）
+function groupsOf(pl, fl) {
+  var out = [];
+  D.people.forEach(function (p) { if ((pl === 'all' || p.plant === pl) && p.floor === fl && out.indexOf(p.group) < 0) out.push(p.group); });
+  return out.sort();
+}
+
+/* ===== 點名（只在「日」＋今天顯示） ===== */
+var ROLL_OPEN = {};
+function renderRoll() {
+  var n = D.todayN, box = $('roll');
+  // 今天有請假的人不在點名單上
+  var off = {};
+  D.leaves.forEach(function (l) { l.byN.forEach(function (x) { if (x[0] === n && x[1] > 0) off[l.emp] = 1; }); });
+  var gs = {};
+  D.people.forEach(function (p) {
+    if (!p.shift || !p.emp || off[p.emp] || !onDuty(p, n) || !match(p)) return;
+    var k = [p.plant, p.floor, p.group, p.shift].join('|');
+    (gs[k] = gs[k] || []).push(p);
+  });
+  var keys = Object.keys(gs).sort();
+  if (!keys.length) { box.classList.add('hide'); return { todo: 0 }; }
+  var done = {};
+  D.rolls.forEach(function (x) { if (x.dN !== n) return; var k = [x.plant, x.floor, x.group, x.shift].join('|'); (done[k] = done[k] || []).push(x); });
+  var now = new Date(), hm = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2), todo = 0;
+  var html = '<h2>今日點名 <small>只列今天應到、沒請假的人；勾有到的，沒勾到的記為曠職。可以重送，以最後一次為準</small></h2>';
+  keys.forEach(function (k) {
+    var a = k.split('|'), list = gs[k].sort(function (x, y) { return x.emp < y.emp ? -1 : 1; }), dl = D.rollDeadline[a[3]] || '';
+    var r = done[k], present = {}, nAbs = 0;
+    if (r) r.forEach(function (x) { if (x.res === '到') present[x.emp] = 1; else nAbs++; });
+    else todo++;
+    var late = !r && dl && hm > dl;
+    var st = r ? '<span class="up">✓ 已點名 ' + esc(String(r[0].at).slice(11)) + ' ' + esc(r[0].by) + '｜到 ' + (r.length - nAbs) + '・曠職 ' + nAbs + '</span>'
+      : '<span class="' + (late ? 'dn' : 'st') + '">' + (late ? '⚠ 未點名（已過 ' + dl + '）' : '未點名' + (dl ? '（' + dl + ' 前）' : '')) + '</span>';
+    html += '<details class="rl" data-k="' + esc(k) + '"' + (ROLL_OPEN[k] ? ' open' : '') + '><summary><b>' + esc(a[0] + ' ' + a[1] + ' ' + gName(a[2])) + '</b>・' + esc(a[3]) + '　應到 ' + list.length + ' 人　' + st + '</summary>' +
+      '<div class="rlb">' + list.map(function (p) {
+        return '<label class="rp"><input type="checkbox" value="' + esc(p.emp) + '"' + (present[p.emp] ? ' checked' : '') + '><span>' + esc(p.name || p.emp) + '<small>' + esc(p.emp) + '</small></span></label>';
+      }).join('') + '</div>' +
+      '<div class="rla"><button type="button" class="rall">全部到</button><button type="button" class="rnone">全部取消</button>' +
+      '<button type="button" class="rgo">' + (r ? '重新送出點名單' : '送出點名單') + '</button><span class="st rcnt"></span></div></details>';
+  });
+  box.innerHTML = html;
+  box.classList.remove('hide');
+  [].forEach.call(box.querySelectorAll('details.rl'), function (d) {
+    var k = d.getAttribute('data-k'), cbs = d.querySelectorAll('input[type=checkbox]'), cnt = d.querySelector('.rcnt');
+    function upd() { var c = 0; [].forEach.call(cbs, function (x) { if (x.checked) c++; }); cnt.textContent = '有到 ' + c + '・沒到（曠職）' + (cbs.length - c); }
+    upd();
+    d.addEventListener('toggle', function () { ROLL_OPEN[k] = d.open; });
+    d.addEventListener('change', upd);
+    d.querySelector('.rall').onclick = function () { [].forEach.call(cbs, function (x) { x.checked = true; }); upd(); };
+    d.querySelector('.rnone').onclick = function () { [].forEach.call(cbs, function (x) { x.checked = false; }); upd(); };
+    d.querySelector('.rgo').onclick = function () {
+      var a = k.split('|'), pres = [], abs = [];
+      [].forEach.call(cbs, function (x) { if (x.checked) pres.push(x.value); else abs.push(x.parentNode.textContent); });
+      if (!confirm(a[0] + ' ' + a[1] + ' ' + gName(a[2]) + '・' + a[3] + '\n有到 ' + pres.length + ' 人，沒到 ' + abs.length + ' 人' + (abs.length ? '（會記為曠職）' : '') + '。\n確定送出？')) return;
+      if (DEMO) { alert('（範例）點名單已送出'); return; }
+      call({ act: 'roll', user: USER, token: TOKEN, date: D.today, plant: a[0], floor: a[1], group: a[2], shift: a[3], present: pres }, 'roll')
+        .then(function (res) { if (res && res.ok) alert('點名單已送出'); });
+    };
+  });
+  return { todo: todo };
+}
+
 /* ===== 操作 ===== */
-$('plant').onchange = function () { S.plant = this.value; S.floor = 'all'; render(); };
-$('floor').onclick = function (e) { var b = e.target.closest('button'); if (b) { S.floor = b.dataset.f; render(); } };
+$('plant').onchange = function () { S.plant = this.value; S.floor = 'all'; S.group = 'all'; render(); };
+$('floor').onclick = function (e) { var b = e.target.closest('button'); if (b) { S.floor = b.dataset.f; S.group = 'all'; render(); } };
+$('group').onclick = function (e) { var b = e.target.closest('button'); if (b) { S.group = b.dataset.g; render(); } };
 $('shift').onclick = function (e) { var b = e.target.closest('button'); if (b) { S.shift = b.dataset.v; render(); } };
 $('pd').onclick = function (e) { var b = e.target.closest('button'); if (b) { S.p = b.dataset.p; render(); } };
 $('prev').onclick = function () { if (S.p === 'c') moveC(-1); else S.d = clampD(shift(S.p, S.d, -1)); render(); };
@@ -592,7 +698,7 @@ $('dA').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { setC(n
 $('dB').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { setC(S.a, n); render(); } };
 $('dt').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { S.d = clampD(n); render(); } };
 function clampD(n) { return Math.max(D.fromN, Math.min(D.todayN + 90, n)); }
-$('gt').onclick = function (e) { var tr = e.target.closest('tr[data-p]'); if (tr) { S.plant = tr.dataset.p; S.floor = tr.dataset.f; render(); } };
+$('gt').onclick = function (e) { var tr = e.target.closest('tr[data-p]'); if (tr) { S.plant = tr.dataset.p; S.floor = tr.dataset.f; S.group = tr.dataset.g || 'all'; render(); } };
 $('rf').onclick = function () { refresh(true); };
 var tip = $('tip');
 $('tr').onmousemove = function (e) {
@@ -616,7 +722,7 @@ $('mb').onclick = function (e) {
 document.addEventListener('click', function (e) { if (!e.target.closest('#menu')) $('menu').classList.add('hide'); });
 
 // 記住上次看的期間與篩選（只存在這台裝置）
-function saveView() { ls('boardView', JSON.stringify({ p: S.p, len: S.b - S.a + 1, plant: S.plant, floor: S.floor, shift: S.shift })); }
+function saveView() { ls('boardView', JSON.stringify({ p: S.p, len: S.b - S.a + 1, plant: S.plant, floor: S.floor, group: S.group, shift: S.shift })); }
 function restoreView() {
   try {
     var v = JSON.parse(ls('boardView') || '{}');
@@ -627,6 +733,7 @@ function restoreView() {
     if (v.plant && (v.plant === 'all' || D.plants.indexOf(v.plant) >= 0)) S.plant = v.plant;
     if (v.floor && (v.floor === 'all' || D.floorList.some(function (f) { return f[0] === S.plant && f[1] === v.floor; }))) S.floor = v.floor;
     if (v.shift) S.shift = v.shift;
+    if (v.group != null && S.floor !== 'all' && groupsOf(S.plant, S.floor).indexOf(v.group) >= 0) S.group = v.group;
   } catch (e) {}
 }
 
@@ -668,11 +775,12 @@ function demoData() {
     var n = 14 + Math.floor(R() * 10);
     for (var i = 0; i < n; i++) {
       var sh = R() < .35 ? '夜班' : '日班', rest = RC[Math.floor(R() * RC.length)], hire = R() < .08 ? today - Math.floor(R() * 200) : 0;
-      people.push([f[0], f[1], sh, rest, hire]);
-      staff.push({ emp: 'T' + (10000 + staff.length * 7), name: SN[Math.floor(R() * SN.length)] + GN[Math.floor(R() * GN.length)], plant: f[0], floor: f[1], shift: sh, rest: rest, hire: hire, p: .02 + R() * .03 });
+      var gp = 'ABC'.charAt(Math.floor(i * 3 / n)), emp = 'T' + (10000 + staff.length * 7), nm = SN[Math.floor(R() * SN.length)] + GN[Math.floor(R() * GN.length)];
+      people.push([f[0], f[1], sh, rest, hire, gp, emp, nm]);
+      staff.push({ emp: emp, name: nm, plant: f[0], floor: f[1], group: gp, shift: sh, rest: rest, hire: hire, p: .02 + R() * .03 });
     }
   });
-  var leaves = [], punches = [];
+  var leaves = [], punches = [], rolls = [];
   for (var n = from; n <= today + 14; n++) {
     var mo = dd(n).m, season = mo === 2 ? 1.6 : mo === 1 ? 1.3 : (mo === 7 || mo === 8) ? 1.15 : 1;
     if (n > today) season *= .35;   // 未來只有少數預排假
@@ -685,18 +793,19 @@ function demoData() {
         var en = day || st === '20:30' && et === '00:30' ? n : n + 1;
         if (!day && et === '00:30') en = n + 1;
         var by = {}; by[ymd(n)] = full ? 8 : 4;
-        leaves.push({ emp: s.emp, name: s.name, plant: s.plant, floor: s.floor, shift: s.shift, type: type, s: ymd(n) + ' ' + st, e: ymd(en) + ' ' + et,
+        leaves.push({ emp: s.emp, name: s.name, plant: s.plant, floor: s.floor, group: s.group, shift: s.shift, type: type, s: ymd(n) + ' ' + st, e: ymd(en) + ' ' + et,
           st: n >= today - 1 ? '待審核' : '已匯出', late: 0, by: by, why: ['家裡有事', '看醫生', '小孩生病', '辦理證件', '身體不適', ''][Math.floor(R() * 6)], lateWhy: '' });
         var L = leaves[leaves.length - 1];
         if (R() < .12 && n <= today) { L.late = 1; L.lateWhy = ['早上突然發燒', '家人臨時送醫', '交通事故'][Math.floor(R() * 3)]; }
       }
-      if (n <= today && R() < .004) punches.push({ emp: s.emp, name: s.name, plant: s.plant, floor: s.floor, shift: s.shift, d: ymd(n), kind: R() < .5 ? '上班忘刷' : '下班忘刷' });
-    });
-  }
+      if (n <= today && R() < .004) punches.push({ emp: s.emp, name: s.name, plant: s.plant, floor: s.floor, group: s.group, shift: s.shift, d: ymd(n), kind: R() < .5 ? '上班忘刷' : '下班忘刷' });
+      // 過去的點名：偶爾有人曠職（今天的還沒點）
+      if (n < today && n > today - 60 && R() < .006) rolls.push({ d: ymd(n), shift: s.shift, plant: s.plant, floor: s.floor, group: s.group, emp: s.emp, name: s.name, res: '曠職', by: '範例組長', at: ymd(n) + ' 08:52' });
+    });  }
   var t = new Date();
   return { ok: true, me: { name: '範例主管', role: '主管', scope: '全部' }, today: ymd(today), from: ymd(from),
     now: ymd(today) + ' ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'),
-    shiftH: { '日班': 8, '夜班': 8 }, floors: floors, people: people, leaves: leaves, punches: punches };
+    shiftH: { '日班': 8, '夜班': 8 }, rollDeadline: { '日班': '09:00', '夜班': '21:00' }, floors: floors, people: people, leaves: leaves, punches: punches, rolls: rolls };
 }
 
 /* ===== 開始 ===== */
