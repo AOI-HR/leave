@@ -534,7 +534,8 @@ function render() {
   var delta = (s.rate != null && pv.rate != null) ? s.rate - pv.rate : null;
   var noStaff = !s.hc;
   var lateTotal = s.late + s.pm.length + s.abs.length;
-  var rollInfo = isToday ? renderRoll() : (($('roll').classList.add('hide')), null);
+  // 點名只有組長有；課長以上看「需要注意」和各組曠職
+  var rollInfo = isToday && D.me.canRoll ? renderRoll() : (($('roll').classList.add('hide')), isToday ? rollTodo() : null);
   $('kp').innerHTML =
     tile('出勤率' + (S.d > D.todayN || (S.p !== 'd' && r[1] > D.todayN) ? '（含預排假）' : ''),
       s.rate == null ? '—' : s.rate.toFixed(1) + '<small>%</small>',
@@ -621,8 +622,16 @@ function groupsOf(pl, fl) {
   return out.sort();
 }
 
-/* ===== 點名（只在「日」＋今天顯示） ===== */
+/* ===== 點名（只有組長；只在「日」＋今天顯示） ===== */
 var ROLL_OPEN = {};
+// 課長以上：只算還有幾組沒點名（顯示在「應到／實到」提醒）
+function rollTodo() {
+  var n = D.todayN, off = {}, gs = {}, done = {};
+  D.leaves.forEach(function (l) { l.byN.forEach(function (x) { if (x[0] === n && x[1] > 0) off[l.emp] = 1; }); });
+  D.people.forEach(function (p) { if (p.shift && p.emp && !off[p.emp] && onDuty(p, n) && match(p)) gs[[p.plant, p.floor, p.group, p.shift].join('|')] = 1; });
+  D.rolls.forEach(function (x) { if (x.dN === n) done[[x.plant, x.floor, x.group, x.shift].join('|')] = 1; });
+  return { todo: Object.keys(gs).filter(function (k) { return !done[k]; }).length };
+}
 function renderRoll() {
   var n = D.todayN, box = $('roll');
   // 今天有請假的人不在點名單上
@@ -803,7 +812,7 @@ function demoData() {
       if (n < today && n > today - 60 && R() < .006) rolls.push({ d: ymd(n), shift: s.shift, plant: s.plant, floor: s.floor, group: s.group, emp: s.emp, name: s.name, res: '曠職', by: '範例組長', at: ymd(n) + ' 08:52' });
     });  }
   var t = new Date();
-  return { ok: true, me: { name: '範例主管', role: '主管', scope: '全部' }, today: ymd(today), from: ymd(from),
+  return { ok: true, me: { name: '範例組長', role: '組長', scope: '全部（範例）', canRoll: true }, today: ymd(today), from: ymd(from),
     now: ymd(today) + ' ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'),
     shiftH: { '日班': 8, '夜班': 8 }, rollDeadline: { '日班': '09:00', '夜班': '21:00' }, floors: floors, people: people, leaves: leaves, punches: punches, rolls: rolls };
 }
