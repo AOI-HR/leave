@@ -53,7 +53,11 @@
   .chips button.on{background:#ece6f7;border-color:var(--brand);color:var(--brand2);font-weight:700}
   .nav{display:flex;align-items:center;gap:6px}
   .nav .arw{border:1px solid var(--line);background:#fff;border-radius:9px;width:34px;height:34px;font-size:16px;line-height:1}
-  .nav .tdy{border:1px solid var(--line);background:#fff;border-radius:9px;padding:6px 10px;min-height:34px}
+  .nav .tdy{border:1px solid var(--line);background:#fff;border-radius:9px;padding:6px 10px;min-height:34px;white-space:nowrap}
+  .nav{flex-wrap:wrap}
+  #cr{display:inline-flex;align-items:center;gap:4px}
+  #cr.hide{display:none}
+  @media(max-width:760px){#cr input{width:122px;font-size:13px;padding:6px 4px}}
   .range{margin-left:auto;color:var(--mute);font-size:13px}
 
   /* 指標卡 */
@@ -172,8 +176,8 @@
       <div class="grp" id="plantG"><label>廠別</label><select id="plant"></select></div>
       <div class="grp" id="floorG"><label>樓層</label><span class="chips" id="floor"></span></div>
       <div class="grp"><label>班別</label><span class="seg" id="shift"><button data-v="all">全部</button><button data-v="日班">日班</button><button data-v="夜班">夜班</button></span></div>
-      <div class="grp"><label>期間</label><span class="seg" id="pd"><button data-p="d">日</button><button data-p="w">週</button><button data-p="m">月</button></span></div>
-      <div class="nav"><button class="arw" id="prev" aria-label="上一個">‹</button><input type="date" id="dt"><button class="arw" id="next" aria-label="下一個">›</button><button class="tdy" id="tdy">今天</button></div>
+      <div class="grp"><label>期間</label><span class="seg" id="pd"><button data-p="d">日</button><button data-p="w">週</button><button data-p="m">月</button><button data-p="c">自訂</button></span></div>
+      <div class="nav"><button class="arw" id="prev" aria-label="上一個">‹</button><input type="date" id="dt"><span id="cr" class="hide"><input type="date" id="dA" aria-label="開始日期"><span class="st">～</span><input type="date" id="dB" aria-label="結束日期"></span><button class="arw" id="next" aria-label="下一個">›</button><button class="tdy" id="tdy">今天</button></div>
       <span class="range" id="rg"></span>
     </div>
 
@@ -226,7 +230,7 @@ function tcol(t) { return TYPE_COL[t] || (/^產假/.test(t) ? '#26a69a' : /^喪�
 
 /* ===== 狀態 ===== */
 var D = null;          // 後端資料
-var S = { p: 'd', d: 0, plant: 'all', floor: 'all', shift: 'all' };
+var S = { p: 'd', d: 0, a: 0, b: 0, plant: 'all', floor: 'all', shift: 'all' };   // a、b：自訂區間的開始、結束
 var CODE = '', DEMO = false, lastLoad = 0;
 
 /* ===== 登入 ===== */
@@ -265,7 +269,7 @@ function load(code, fromLogin) {
     lastLoad = Date.now();
     var first = !D;
     prep(d);
-    if (first) { S.d = D.todayN; restoreView(); }
+    if (first) { S.d = D.todayN; setC(D.todayN - 3, D.todayN); restoreView(); }
     $('login').classList.add('hide'); $('app').classList.remove('hide');
     render();
     showInstallHint();
@@ -332,6 +336,7 @@ function stats(a, b, f) {
     byT: byT, rows: rows, late: late, pm: pm, rate: due ? Math.max(0, (1 - h / due) * 100) : null };
 }
 function rangeOf(p, n) {
+  if (p === 'c') return [S.a, S.b];   // 自訂區間
   if (p === 'd') return [n, n];
   if (p === 'w') { var m = n - ((wd(n) + 6) % 7); return [m, m + 6]; }
   return [monthStart(n), monthEnd(n)];
@@ -339,7 +344,14 @@ function rangeOf(p, n) {
 function shift(p, n, k) { return p === 'd' ? n + k : p === 'w' ? n + 7 * k : addMonth(n, k); }
 function trend() {
   var pts = [], i, r, s, n;
-  if (S.p === 'd') {
+  if (S.p === 'c') {
+    // 自訂區間：62 天內每天一點，更長的每週一點
+    if (S.b - S.a <= 61) {
+      for (n = S.a; n <= S.b; n++) { s = stats(n, n); if (s.rate != null) pts.push({ l: md(n), v: s.rate, sel: false, tip: ymd(n) + '（' + WK[wd(n)] + '）' }); }
+    } else {
+      for (n = S.a; n <= S.b; n += 7) { var e = Math.min(S.b, n + 6); s = stats(n, e); if (s.rate != null) pts.push({ l: md(n), v: s.rate, sel: false, tip: md(n) + '～' + md(e) }); }
+    }
+  } else if (S.p === 'd') {
     for (i = 29; i >= 0; i--) { n = S.d - i; s = stats(n, n); if (s.rate != null) pts.push({ l: md(n), v: s.rate, sel: !i, tip: ymd(n) + '（' + WK[wd(n)] + '）' }); }
   } else if (S.p === 'w') {
     for (i = 11; i >= 0; i--) { r = rangeOf('w', S.d - 7 * i); s = stats(r[0], r[1]); if (s.rate != null) pts.push({ l: md(r[0]), v: s.rate, sel: !i, tip: md(r[0]) + '～' + md(r[1]) }); }
@@ -368,7 +380,7 @@ function drawTrend(pts) {
   s += '<path d="' + path + '" fill="none" stroke="#5b3f8c" stroke-width="2.5" stroke-linejoin="round"/>';
   var every = Math.ceil(pts.length / Math.max(4, Math.floor(W / 80)));
   pts.forEach(function (p, i) {
-    if ((pts.length - 1 - i) % every === 0) s += '<text x="' + X(i) + '" y="' + (H - 8) + '" font-size="11" fill="' + (p.sel ? '#27223a' : '#6b6580') + '" font-weight="' + (p.sel ? 700 : 400) + '" text-anchor="middle">' + p.l + '</text>';
+    if ((pts.length - 1 - i) % every === 0) s += '<text x="' + X(i) + '" y="' + (H - 8) + '" font-size="11" fill="' + (p.sel ? '#27223a' : '#6b6580') + '" font-weight="' + (p.sel ? 700 : 400) + '" text-anchor="' + (i === pts.length - 1 && pts.length > 1 ? 'end' : i === 0 && pts.length > 1 ? 'start' : 'middle') + '">' + p.l + '</text>';
     s += '<circle cx="' + X(i) + '" cy="' + Y(p.v) + '" r="' + (p.sel ? 6 : 3.5) + '" fill="' + (p.sel ? '#ffb627' : (p.v < TARGET ? '#c5221f' : '#5b3f8c')) + '" stroke="#fff" stroke-width="1.5"/>';
     s += '<circle cx="' + X(i) + '" cy="' + Y(p.v) + '" r="13" fill="transparent" data-t="' + esc(p.tip) + '：' + p.v.toFixed(1) + '%"/>';
   });
@@ -395,13 +407,18 @@ function render() {
   [].forEach.call($('shift').children, function (b) { b.className = b.dataset.v === S.shift ? 'on' : ''; });
   [].forEach.call($('pd').children, function (b) { b.className = b.dataset.p === S.p ? 'on' : ''; });
   $('dt').value = ymd(S.d, '-');
+  var cus = S.p === 'c';
+  $('dt').classList.toggle('hide', cus); $('cr').classList.toggle('hide', !cus);
+  $('dA').value = ymd(S.a, '-'); $('dB').value = ymd(S.b, '-');
+  $('tdy').textContent = cus ? '到今天' : '今天';
 
-  var unit = { d: '日', w: '週', m: '月' }[S.p];
+  var unit = { d: '日', w: '週', m: '月', c: '段' }[S.p];
   var r = rangeOf(S.p, S.d), s = stats(r[0], r[1]);
-  var pr = rangeOf(S.p, shift(S.p, S.d, -1)), pv = stats(pr[0], pr[1]);
+  var len = r[1] - r[0] + 1;
+  var pr = cus ? [S.a - len, S.a - 1] : rangeOf(S.p, shift(S.p, S.d, -1)), pv = stats(pr[0], pr[1]);
   var who = (S.plant === 'all' ? '全部廠別' : S.plant + (S.floor === 'all' ? '' : ' ' + (S.floor || '未填樓層'))) + (S.shift === 'all' ? '' : '・' + S.shift);
   var isToday = S.p === 'd' && S.d === D.todayN;
-  $('rg').textContent = who + '｜' + (S.p === 'd' ? ymd(r[0]) + '（' + WK[wd(r[0])] + '）' + (isToday ? ' 今天' : S.d > D.todayN ? ' 預計' : '') : ymd(r[0]) + ' ～ ' + ymd(r[1]));
+  $('rg').textContent = who + '｜' + (S.p === 'd' ? ymd(r[0]) + '（' + WK[wd(r[0])] + '）' + (isToday ? ' 今天' : S.d > D.todayN ? ' 預計' : '') : ymd(r[0]) + ' ～ ' + ymd(r[1]) + (cus ? '（' + len + ' 天）' : ''));
 
   // 指標卡
   var delta = (s.rate != null && pv.rate != null) ? s.rate - pv.rate : null;
@@ -421,7 +438,8 @@ function render() {
     tile('需要注意', lateTotal + '<small>件</small>', '補請 ' + s.late + ' 件・忘刷 ' + s.pm.length + ' 件', lateTotal ? 'var(--bad)' : '');
 
   // 趨勢
-  $('trT').textContent = { d: '最近 30 天', w: '最近 12 週', m: '最近 12 個月' }[S.p] + '（黃點＝目前選的' + unit + '）';
+  $('trT').textContent = cus ? '選取期間' + (len <= 62 ? '每天' : '每週') + '一點' :
+    { d: '最近 30 天', w: '最近 12 週', m: '最近 12 個月' }[S.p] + '（黃點＝目前選的' + unit + '）';
   var pts = trend();
   $('tr').innerHTML = pts.length ? drawTrend(pts) : '<div class="empty">還沒有資料（人員表要填廠別、樓層、班別才算得出出勤率）</div>';
 
@@ -451,7 +469,7 @@ function render() {
 
   // 名單
   var rows = s.rows.slice().sort(function (a, b) { return a.l.s < b.l.s ? -1 : a.l.s > b.l.s ? 1 : (a.l.plant + a.l.floor).localeCompare(b.l.plant + b.l.floor); });
-  $('lsT').innerHTML = (S.p === 'd' ? (isToday ? '今日' : md(S.d) + ' ') + '請假名單' : '這' + unit + '請假明細') + ' <small>' + rows.length + ' 筆' + (s.pm.length ? '・忘刷 ' + s.pm.length + ' 筆' : '') + '</small>';
+  $('lsT').innerHTML = (S.p === 'd' ? (isToday ? '今日' : md(S.d) + ' ') + '請假名單' : (cus ? '這段期間' : '這' + unit) + '請假明細') + ' <small>' + rows.length + ' 筆' + (s.pm.length ? '・忘刷 ' + s.pm.length + ' 筆' : '') + '</small>';
   var same = function (l) { return l.s.slice(0, 10) === l.e.slice(0, 10); };
   var lh = rows.map(function (x) {
     var l = x.l;
@@ -477,9 +495,19 @@ $('plant').onchange = function () { S.plant = this.value; S.floor = 'all'; rende
 $('floor').onclick = function (e) { var b = e.target.closest('button'); if (b) { S.floor = b.dataset.f; render(); } };
 $('shift').onclick = function (e) { var b = e.target.closest('button'); if (b) { S.shift = b.dataset.v; render(); } };
 $('pd').onclick = function (e) { var b = e.target.closest('button'); if (b) { S.p = b.dataset.p; render(); } };
-$('prev').onclick = function () { S.d = clampD(shift(S.p, S.d, -1)); render(); };
-$('next').onclick = function () { S.d = clampD(shift(S.p, S.d, 1)); render(); };
-$('tdy').onclick = function () { S.d = D.todayN; render(); };
+$('prev').onclick = function () { if (S.p === 'c') moveC(-1); else S.d = clampD(shift(S.p, S.d, -1)); render(); };
+$('next').onclick = function () { if (S.p === 'c') moveC(1); else S.d = clampD(shift(S.p, S.d, 1)); render(); };
+$('tdy').onclick = function () { if (S.p === 'c') setC(D.todayN - (S.b - S.a), D.todayN); else S.d = D.todayN; render(); };
+// 自訂區間：開始、結束日期（顛倒會自動對調，最長 400 天）
+function setC(a, b) {
+  if (b < a) { var t = a; a = b; b = t; }
+  a = clampD(a); b = clampD(b);
+  if (b - a > 399) a = b - 399;
+  S.a = Math.max(D.fromN, a); S.b = b;
+}
+function moveC(k) { var len = S.b - S.a + 1; if (S.a + k * len < D.fromN || S.b + k * len > D.todayN + 90) return; setC(S.a + k * len, S.b + k * len); }
+$('dA').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { setC(n, S.b); render(); } };
+$('dB').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { setC(S.a, n); render(); } };
 $('dt').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { S.d = clampD(n); render(); } };
 function clampD(n) { return Math.max(D.fromN, Math.min(D.todayN + 90, n)); }
 $('gt').onclick = function (e) { var tr = e.target.closest('tr[data-p]'); if (tr) { S.plant = tr.dataset.p; S.floor = tr.dataset.f; render(); } };
@@ -505,11 +533,14 @@ $('mb').onclick = function (e) {
 document.addEventListener('click', function (e) { if (!e.target.closest('#menu')) $('menu').classList.add('hide'); });
 
 // 記住上次看的期間與篩選（只存在這台裝置）
-function saveView() { ls('boardView', JSON.stringify({ p: S.p, plant: S.plant, floor: S.floor, shift: S.shift })); }
+function saveView() { ls('boardView', JSON.stringify({ p: S.p, len: S.b - S.a + 1, plant: S.plant, floor: S.floor, shift: S.shift })); }
 function restoreView() {
   try {
     var v = JSON.parse(ls('boardView') || '{}');
-    if (/^[dwm]$/.test(v.p)) S.p = v.p;
+    if (/^[dwmc]$/.test(v.p)) S.p = v.p;
+    // 自訂區間記住「幾天」，打開時是到今天為止的那幾天
+    var len = Math.max(1, Math.min(400, Number(v.len) || 4));
+    setC(D.todayN - len + 1, D.todayN);
     if (v.plant && (v.plant === 'all' || D.plants.indexOf(v.plant) >= 0)) S.plant = v.plant;
     if (v.floor && (v.floor === 'all' || D.floorList.some(function (f) { return f[0] === S.plant && f[1] === v.floor; }))) S.floor = v.floor;
     if (v.shift) S.shift = v.shift;
