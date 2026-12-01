@@ -735,15 +735,19 @@ function loanShowRows() {
       '<small>' + esc(r.emp) + '・' + esc(r.plant + ' ' + r.floor + ' ' + gName(r.group)) + (same ? '（已在這個組）' : '') + (r.loaned ? '（借調中，不能再借）' : '') + '</small></span></label>';
   }).join('');
 }
+var LOAN_QT = null;
+var LOAN_SEQ = 0;    // 搜尋序號：只採用最新一次的回應
 function loanSearch(v) {
+  var my = ++LOAN_SEQ;
   post({ act: 'empsearch', user: USER, token: TOKEN, q: v }).then(function (d) {
+    if (my !== LOAN_SEQ) return;
     if (!d.ok) {
-      if (d.auth) { logout(); showLogin(d.msg); } else $('lRes').innerHTML = '<div class="st">' + esc(d.msg) + '</div>';
+      if (d.auth) { logout(); showLogin(d.msg); } else if ($('lRes')) $('lRes').innerHTML = '<div class="st">' + esc(d.msg) + '</div>';
       return;
     }
     LOAN_LAST = d.rows || [];
     loanShowRows();
-  }).catch(function () { if ($('lRes')) $('lRes').innerHTML = '<div class="st">連不上伺服器，請稍後再試</div>'; });
+  }).catch(function () { if (my === LOAN_SEQ && $('lRes')) $('lRes').innerHTML = '<div class="st">連不上伺服器，請稍後再試</div>'; });
 }
 function renderLoan() {
   var box = $('loan'), loans = D.loans || [], mine = !!D.me.canRoll;
@@ -770,15 +774,25 @@ function renderLoan() {
         '<td class="wrap">' + esc(x.who) + '</td>' +
         '<td>' + (x.can ? '<button type="button" class="rgo" data-end="' + esc(x.id) + '">收回</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty">目前沒有進行中的借調</div>';
+  // 重畫前記下填到一半的內容，畫完再放回去（自動更新不會清掉）
+  var keep = null;
+  if ($('lQ')) keep = { open: $('loanNew').open, q: $('lQ').value, s: $('lS').value, e: $('lE').value, to: $('lTo').value };
   box.innerHTML = html;
   box.classList.remove('hide');
   if ($('lQ')) {
-    var qT;
+    if (keep) {
+      $('loanNew').open = keep.open;
+      $('lQ').value = keep.q;
+      if (keep.s) $('lS').value = keep.s;
+      if (keep.e) $('lE').value = keep.e;
+      $('lTo').value = keep.to;
+      if (LOAN_LAST.length) loanShowRows();
+    }
     $('lQ').oninput = function () {
-      clearTimeout(qT);
+      clearTimeout(LOAN_QT);
       var v = this.value.trim();
-      qT = setTimeout(function () {
-        if (!v) { LOAN_LAST = []; $('lRes').innerHTML = '<div class="st">輸入後會列出符合的人，勾選要借的人</div>'; return; }
+      LOAN_QT = setTimeout(function () {
+        if (!v) { LOAN_SEQ++; LOAN_LAST = []; if ($('lRes')) $('lRes').innerHTML = '<div class="st">輸入後會列出符合的人，勾選要借的人</div>'; return; }
         loanSearch(v);
       }, 300);
     };
@@ -812,7 +826,7 @@ function renderLoan() {
       call({ act: 'loan', user: USER, token: TOKEN, emps: LOAN_PICK.map(function (x) { return x.emp; }).join(','),
         tp: tgt.plant, tf: tgt.floor, tg: tgt.group, start: s.replace(/-/g, '/'), end: e.replace(/-/g, '/') }, 'roll')
         .then(function (res) {
-          if (res && res.ok) { LOAN_PICK = []; LOAN_LAST = []; alert('借調單已送出（' + n + ' 人），已通知原組組長'); }
+          if (res && res.ok) { LOAN_PICK = []; LOAN_LAST = []; LOAN_SEQ++; if ($('lQ')) $('lQ').value = ''; alert('借調單已送出（' + n + ' 人），已通知原組組長'); }
         });
     };
   }
