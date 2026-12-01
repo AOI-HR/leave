@@ -266,10 +266,22 @@ var S = { p: 'd', d: 0, a: 0, b: 0, plant: 'all', floor: 'all', group: 'all', sh
 var USER = '', TOKEN = '', DEMO = false, lastLoad = 0, PWMODE = '';
 
 /* ===== 登入（帳號＋密碼；第一次用初始密碼登入後一定要改密碼） ===== */
+// 瀏覽器能解壓縮的話，請伺服器把資料壓縮後再傳（看全部 2000 人時約 4MB → 幾百 KB）
+var ZOK = typeof DecompressionStream !== 'undefined' && typeof Response !== 'undefined' && typeof Blob !== 'undefined';
+function unz(b64) {
+  var bin = atob(b64), u = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text().then(JSON.parse);
+}
 function post(body) {
   body.api = 'board';
+  if (ZOK) body.z = 1;
   // 用 POST，密碼不會出現在網址上；text/plain 不會觸發 CORS 預檢
-  return fetch(API, { method: 'POST', body: JSON.stringify(body), cache: 'no-store' }).then(function (r) { return r.json(); });
+  return fetch(API, { method: 'POST', body: JSON.stringify(body), cache: 'no-store' }).then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d || !d.z) return d;
+      return unz(d.z).then(function (x) { d.data = x; delete d.z; return d; });
+    });
 }
 function showLogin(msg) {
   $('app').classList.add('hide'); $('login').classList.remove('hide');
@@ -352,7 +364,7 @@ function call(body, kind) {
       return d;
     }
     USER = d.user; TOKEN = d.token; $('stale').textContent = '';
-    if (!DEMO) { ls('boardUser', USER); ls('boardToken', TOKEN); try { ls('boardData', JSON.stringify(d.data)); } catch (e) {} }
+    if (!DEMO) { ls('boardUser', USER); ls('boardToken', TOKEN); try { var js = JSON.stringify(d.data); ls('boardData', js.length < 2e6 ? js : null); } catch (e) {} }
     lastLoad = Date.now();
     show(d.data);
     return d;
