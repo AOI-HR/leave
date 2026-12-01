@@ -707,54 +707,115 @@ function renderRoll() {
   return { todo: todo };
 }
 
-/* ===== 借調（組別之間借人）：組長送借調單、收回；所有人看得到進行中的借調 ===== */
+/* ===== 借調（組別之間借人）：組長搜尋員工、可以一次借多人，借入組是自己的組；所有人看得到進行中的借調 ===== */
+var LOAN_PICK = [];   // 已選的人：[{ emp, name, plant, floor, group, loaned }]
+var LOAN_LAST = [];   // 最近一次搜尋的結果
+function loanSameGroup(a, b) { return a.plant === b.plant && a.floor === b.floor && a.group === b.group; }
+function loanChips() {
+  return LOAN_PICK.length ? LOAN_PICK.map(function (x) {
+    return '<span class="sup" style="font-size:13px;margin:2px">' + esc(x.name) + '（' + esc(x.emp) + '）<button type="button" data-rm="' + esc(x.emp) + '" style="border:0;background:none;color:#8a5a00;font-weight:700;font-size:15px;cursor:pointer">×</button></span>';
+  }).join('') : '<span class="st">還沒選人</span>';
+}
+function loanRefreshPick() {
+  var c = $('lPick'), n = $('lPickN');
+  if (c) c.innerHTML = loanChips();
+  if (n) n.textContent = LOAN_PICK.length;
+}
+function loanTarget() { var t = ($('lTo') ? $('lTo').value : '').split('|'); return { plant: t[0], floor: t[1], group: t[2] }; }
+// 搜尋結果：在借入組的人、借調中的人不能再選
+function loanShowRows() {
+  var box = $('lRes');
+  if (!box) return;
+  var tgt = loanTarget();
+  if (!LOAN_LAST.length) { box.innerHTML = '<div class="st">找不到符合的人</div>'; return; }
+  box.innerHTML = LOAN_LAST.map(function (r) {
+    var same = loanSameGroup(r, tgt), on = LOAN_PICK.some(function (x) { return x.emp === r.emp; });
+    var dis = same || r.loaned;
+    return '<label class="rp"><input type="checkbox" value="' + esc(r.emp) + '"' + (on ? ' checked' : '') + (dis ? ' disabled' : '') + '><span>' + esc(r.name) +
+      '<small>' + esc(r.emp) + '・' + esc(r.plant + ' ' + r.floor + ' ' + gName(r.group)) + (same ? '（已在這個組）' : '') + (r.loaned ? '（借調中，不能再借）' : '') + '</small></span></label>';
+  }).join('');
+}
+function loanSearch(v) {
+  post({ act: 'empsearch', user: USER, token: TOKEN, q: v }).then(function (d) {
+    if (!d.ok) {
+      if (d.auth) { logout(); showLogin(d.msg); } else $('lRes').innerHTML = '<div class="st">' + esc(d.msg) + '</div>';
+      return;
+    }
+    LOAN_LAST = d.rows || [];
+    loanShowRows();
+  }).catch(function () { if ($('lRes')) $('lRes').innerHTML = '<div class="st">連不上伺服器，請稍後再試</div>'; });
+}
 function renderLoan() {
   var box = $('loan'), loans = D.loans || [], mine = !!D.me.canRoll;
   if (!mine && !loans.length) { box.classList.add('hide'); return; }
   var html = '<h2>借調 <small>組別之間借人。借出、借入的組長都能收回；歸還日的隔天自動回原組</small></h2>';
   if (mine && !DEMO) {
-    var mg = D.me.groups || [], plants = mg.map(function (g) { return g[0]; });
-    var emps = D.people.filter(function (p) { return mg.some(function (g) { return g[0] === p.plant && g[1] === p.floor && g[2] === p.group; }); })
-      .sort(function (a, b) { return a.emp < b.emp ? -1 : 1; });
-    var seen = {}, tos = [];
-    D.people.forEach(function (p) {
-      if (plants.indexOf(p.plant) < 0 || !p.group) return;
-      var k = [p.plant, p.floor, p.group].join('|');
-      if (!seen[k]) { seen[k] = 1; tos.push({ k: k, t: p.plant + ' ' + p.floor + ' ' + gName(p.group) }); }
-    });
-    html += '<details class="rl" id="loanNew"><summary><b>送借調單</b>　選員工、借入的組、日期</summary><div class="rlb loanF">' +
-      '<div class="lf"><label>員工（本組）</label><select id="lEmp"><option value="">請選</option>' +
-        emps.map(function (p) { return '<option value="' + esc(p.emp) + '">' + esc(p.floor + ' ' + gName(p.group) + '・' + p.name + '（' + p.emp + '）') + '</option>'; }).join('') + '</select></div>' +
-      '<div class="lf"><label>借入的組</label><select id="lTo"><option value="">請選</option>' +
-        tos.map(function (t) { return '<option value="' + esc(t.k) + '">' + esc(t.t) + '</option>'; }).join('') + '</select></div>' +
+    var mg = D.me.groups || [];
+    var toOpts = mg.map(function (g) { return '<option value="' + esc(g[0] + '|' + g[1] + '|' + g[2]) + '">' + esc(g[0] + ' ' + g[1] + ' ' + gName(g[2])) + '</option>'; }).join('');
+    html += '<details class="rl" id="loanNew"><summary><b>送借調單</b>　搜尋員工，可以一次選多人</summary><div class="rlb loanF">' +
+      '<div class="lf wide"><label>搜尋員工（員編或姓名）</label><input id="lQ" autocomplete="off" placeholder="例如 TW12345 或 王小明"></div>' +
+      '<div class="lf wide" id="lRes"><div class="st">輸入後會列出符合的人，勾選要借的人</div></div>' +
+      '<div class="lf wide"><label>已選（<span id="lPickN">' + LOAN_PICK.length + '</span> 人）</label><div id="lPick">' + loanChips() + '</div></div>' +
+      '<div class="lf"><label>借入的組</label><select id="lTo">' + toOpts + '</select></div>' +
       '<div class="lf"><label>開始日期</label><input type="date" id="lS" value="' + ymd(D.todayN, '-') + '"></div>' +
       '<div class="lf"><label>歸還日期（必填）</label><input type="date" id="lE" value="' + ymd(D.todayN + 1, '-') + '"></div>' +
-      '<div class="lf wide"><label>備註（選填）</label><input id="lM" maxlength="60" placeholder="例如：產線缺人，先借兩天"></div>' +
       '<div class="lf"><button type="button" class="rgo" id="lGo">送出借調單</button></div>' +
       '</div></details>';
   }
-  html += loans.length ? '<div class="scroll"><table class="ln"><thead><tr><th>員工</th><th>借出 → 借入</th><th>期間</th><th>備註</th><th></th></tr></thead><tbody>' +
+  html += loans.length ? '<div class="scroll"><table class="ln"><thead><tr><th>員工</th><th>借出 → 借入</th><th>期間</th><th>送單人</th><th></th></tr></thead><tbody>' +
     loans.map(function (x) {
       return '<tr><td><b>' + esc(x.name) + '</b><div class="st">' + esc(x.emp) + '</div></td>' +
         '<td>' + esc(x.fromTxt) + '<br>→ ' + esc(x.toTxt) + '</td>' +
         '<td>' + esc(x.s) + ' ～ ' + esc(x.e) + '</td>' +
-        '<td class="wrap">' + esc(x.memo || '—') + '<div class="st">送出：' + esc(x.who) + '</div></td>' +
+        '<td class="wrap">' + esc(x.who) + '</td>' +
         '<td>' + (x.can ? '<button type="button" class="rgo" data-end="' + esc(x.id) + '">收回</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty">目前沒有進行中的借調</div>';
   box.innerHTML = html;
   box.classList.remove('hide');
-  var go = $('lGo');
-  if (go) go.onclick = function () {
-    var emp = $('lEmp').value, to = $('lTo').value, s = $('lS').value, e = $('lE').value;
-    if (!emp) return alert('請選員工');
-    if (!to) return alert('請選借入的組');
-    if (!s || !e) return alert('請填開始與歸還日期');
-    if (e < s) return alert('歸還日期不能早於開始日期');
-    var t = to.split('|');
-    if (!confirm('借調 ' + $('lEmp').selectedOptions[0].text + '\n借到 ' + $('lTo').selectedOptions[0].text + '\n' + s + ' ～ ' + e + '\n確定送出？（會寄信通知借入組的組長）')) return;
-    call({ act: 'loan', user: USER, token: TOKEN, emp: emp, tp: t[0], tf: t[1], tg: t[2], start: s.replace(/-/g, '/'), end: e.replace(/-/g, '/'), memo: $('lM').value }, 'roll')
-      .then(function (res) { if (res && res.ok) alert('借調單已送出，已通知借入組的組長'); });
-  };
+  if ($('lQ')) {
+    var qT;
+    $('lQ').oninput = function () {
+      clearTimeout(qT);
+      var v = this.value.trim();
+      qT = setTimeout(function () {
+        if (!v) { LOAN_LAST = []; $('lRes').innerHTML = '<div class="st">輸入後會列出符合的人，勾選要借的人</div>'; return; }
+        loanSearch(v);
+      }, 300);
+    };
+    $('lRes').onchange = function (e) {
+      var cb = e.target;
+      if (cb.type !== 'checkbox') return;
+      var r = LOAN_LAST.filter(function (x) { return x.emp === cb.value; })[0];
+      if (!r) return;
+      if (cb.checked) { if (!LOAN_PICK.some(function (x) { return x.emp === r.emp; })) LOAN_PICK.push(r); }
+      else LOAN_PICK = LOAN_PICK.filter(function (x) { return x.emp !== r.emp; });
+      loanRefreshPick();
+    };
+    $('lTo').onchange = loanShowRows;
+    $('lPick').onclick = function (e) {
+      var b = e.target.closest('button[data-rm]');
+      if (!b) return;
+      LOAN_PICK = LOAN_PICK.filter(function (x) { return x.emp !== b.getAttribute('data-rm'); });
+      loanRefreshPick();
+      loanShowRows();
+    };
+    $('lGo').onclick = function () {
+      var s = $('lS').value, e = $('lE').value, tgt = loanTarget();
+      if (!LOAN_PICK.length) return alert('請先搜尋並勾選要借的人');
+      if (!s || !e) return alert('請填開始與歸還日期');
+      if (e < s) return alert('歸還日期不能早於開始日期');
+      if (LOAN_PICK.some(function (x) { return loanSameGroup(x, tgt); })) return alert('有人本來就在這個組，請取消勾選');
+      var n = LOAN_PICK.length;
+      if (!confirm('借入 ' + tgt.floor + ' ' + gName(tgt.group) + '，共 ' + n + ' 人：\n' +
+        LOAN_PICK.map(function (x) { return x.name + '（' + x.emp + '，' + x.floor + ' ' + gName(x.group) + '）'; }).join('\n') +
+        '\n' + s + ' ～ ' + e + '\n確定送出？（會寄信通知原組組長）')) return;
+      call({ act: 'loan', user: USER, token: TOKEN, emps: LOAN_PICK.map(function (x) { return x.emp; }).join(','),
+        tp: tgt.plant, tf: tgt.floor, tg: tgt.group, start: s.replace(/-/g, '/'), end: e.replace(/-/g, '/') }, 'roll')
+        .then(function (res) {
+          if (res && res.ok) { LOAN_PICK = []; LOAN_LAST = []; alert('借調單已送出（' + n + ' 人），已通知原組組長'); }
+        });
+    };
+  }
   [].forEach.call(box.querySelectorAll('button[data-end]'), function (b) {
     b.onclick = function () {
       if (!confirm('確定收回？從今天起回原組。')) return;
