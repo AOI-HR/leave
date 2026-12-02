@@ -231,6 +231,8 @@
       <div class="card"><h2 id="lsT">請假名單</h2><div class="scroll"><table id="ls"></table></div></div>
     </div>
 
+    <div class="card" id="pr" style="margin-top:14px"></div>
+
     <p class="note" id="foot"></p>
   </main>
 </div>
@@ -243,6 +245,8 @@
 // Apps Script 網頁應用程式網址（跟請假 APP 同一個）
 var API = 'https://script.google.com/macros/s/AKfycbwkuBr5zFQLLExKBs0fzfCvdhN97tHU92s3MWWnWLHAnMoKWPvlZc5CS4WcnhgG73PMkw/exec';
 var TARGET = 96;          // 出勤率目標線（%），可依公司標準修改
+var WARN = 80;            // 個人出勤率低於這個（%）標紅色警示
+var PR_ALL = false;       // 人員出勤率卡：是否列出全部的人
 var REFRESH_MIN = 5;      // 畫面開著時，每幾分鐘自動更新
 
 /* ===== 小工具 ===== */
@@ -567,9 +571,15 @@ function render() {
       s.rate == null ? (noStaff ? '人員表還沒有這個範圍的人' : '休息日，沒有人要上班')
         : (delta == null ? '目標 ' + TARGET + '%' : '比上一' + unit + ' ' + (delta >= 0 ? '<span class="up">▲ ' : '<span class="dn">▼ ') + Math.abs(delta).toFixed(1) + '</span>・目標 ' + TARGET + '%'),
       s.rate != null ? col(s.rate) : '') +
-    (S.p === 'd'
-      ? tile('應到 / 實到', s.duty + ' / ' + Math.max(0, s.duty - s.full - s.abs.length) + '<small>人</small>', '整天請假 ' + s.full + ' 人・曠職 ' + s.abs.length + ' 人' +
-          (rollInfo && rollInfo.todo ? '<br><span class="dn">還有 ' + rollInfo.todo + ' 組沒點名，實到可能偏高</span>' : ''))
+    (S.p === 'd' && isToday
+      ? (function () {
+          // 今天：實到只算點名勾「到」的人（加上只請部分時數、不在點名單上的人）；還沒點名的另外列「待點名」
+          var rc = rollCount();
+          return tile('應到 / 實到', s.duty + ' / ' + rc.real + '<small>人</small>', '整天請假 ' + s.full + ' 人・曠職 ' + s.abs.length + ' 人' +
+            (rc.pending ? '<br><span class="dn">待點名 ' + rc.pending + ' 人（' + (rollInfo && rollInfo.todo || 0) + ' 組還沒點名）</span>' : ''));
+        })()
+      : S.p === 'd'
+      ? tile('應到 / 實到', s.duty + ' / ' + Math.max(0, s.duty - s.full - s.abs.length) + '<small>人</small>', '整天請假 ' + s.full + ' 人・曠職 ' + s.abs.length + ' 人')
       : tile('應出勤', fmtH(s.due) + '<small>小時</small>', s.hc + ' 人・' + s.days + ' 個上班日')) +
     tile(S.p === 'd' ? (isToday ? '今日請假' : '當日請假') : '請假人次', (S.p === 'd' ? s.ppl : s.cnt) + '<small>' + (S.p === 'd' ? '人' : '人次') + '</small>',
       '共 ' + fmtH(s.h) + ' 小時' + (S.p === 'd' ? '' : '・' + s.ppl + ' 人請過假')) +
@@ -638,9 +648,50 @@ function render() {
   $('ls').innerHTML = (lh || ph || ah) ? '<thead><tr><th>樓層</th><th>姓名</th><th>假別</th><th>時間</th></tr></thead><tbody>' + ah + lh + ph + '</tbody>'
     : '<tbody><tr><td class="empty">沒有人請假</td></tr></tbody>';
 
+  renderPR(r);
+
   $('foot').innerHTML = '出勤率 ＝（應出勤時數 − 請假時數）÷ 應出勤時數。應出勤：人員表上這個範圍的人，扣掉輪休日、還沒到職的日子，日班、夜班每天 ' + hOf('日班') + ' 小時。' +
     '請假：待審核＋已匯出的假單（不符規定的不算），依班別上班時間逐日計算。曠職：組長點名沒勾到的人，整班算缺勤（沒點名的組不會有曠職）。遲到沒有打卡資料，所以不在內。<br>資料更新：' + esc(D.now) + '（每 ' + REFRESH_MIN + ' 分鐘自動更新，也可按右上 ⟳）';
   saveView();
+}
+
+// 人員出勤率：每個人（應出勤 − 請假 − 曠職）÷ 應出勤；低於 WARN% 標紅。
+// 看「日」的時候一天只有 0% 或 100%，所以改算當月 1 日到選的那天；只算到今天，不含預排假。
+function renderPR(r) {
+  var a = S.p === 'd' ? monthStart(S.d) : r[0], b = Math.min(r[1], D.todayN);
+  var title = '人員出勤率 <small>低於 ' + WARN + '% 標紅';
+  if (b < a) { $('pr').innerHTML = '<h2>' + title + '</small></h2><div class="empty">還沒到這段期間</div>'; return; }
+  title += '・' + ymd(a) + ' ～ ' + ymd(b);
+  var lh = {}, ah = {};
+  D.leaves.forEach(function (l) { if (l.cc) return; l.byN.forEach(function (x) { if (x[0] >= a && x[0] <= b) lh[l.emp] = (lh[l.emp] || 0) + x[1]; }); });
+  D.rolls.forEach(function (x) { if (x.res === '曠職' && x.dN >= a && x.dN <= b) ah[x.emp] = (ah[x.emp] || 0) + hOf(x.shift); });
+  var list = [];
+  D.people.forEach(function (p) {
+    if (!p.emp || !match(p)) return;
+    var due = 0, days = 0;
+    for (var n = a; n <= b; n++) if (onDuty(p, n)) { due += hOf(p.shift); days++; }
+    if (!due) return;
+    var off = Math.min(due, (lh[p.emp] || 0) + (ah[p.emp] || 0));
+    list.push({ p: p, due: due, days: days, lv: lh[p.emp] || 0, ab: ah[p.emp] || 0, rate: (1 - off / due) * 100 });
+  });
+  list.sort(function (x, y) { return x.rate - y.rate || (x.p.floor + x.p.group + x.p.name).localeCompare(y.p.floor + y.p.group + y.p.name); });
+  var bad = list.filter(function (x) { return x.rate < WARN; });
+  var show = PR_ALL ? list : bad;
+  var h = '<h2>' + title + '・' + (bad.length ? '<span style="color:var(--bad)">⚠ ' + bad.length + ' 人</span>' : '沒有人') + '低於 ' + WARN + '%</small></h2>';
+  if (show.length) {
+    h += '<div class="scroll"><table><thead><tr><th>樓層／組別</th><th>姓名</th><th class="n mh">應出勤(時)</th><th class="n">請假(時)</th><th class="n">曠職(時)</th><th>出勤率</th></tr></thead><tbody>' +
+      show.map(function (x) {
+        var red = x.rate < WARN, c = red ? 'var(--bad)' : col(x.rate);
+        return '<tr' + (red ? ' style="background:#fdecea"' : '') + '><td>' + esc(x.p.floor || '—') + ' ' + esc(gName(x.p.group)) + (S.plant === 'all' ? '<div class="st">' + esc(x.p.plant) + '</div>' : '') + '</td>' +
+          '<td><b' + (red ? ' style="color:var(--bad)"' : '') + '>' + (red ? '⚠ ' : '') + esc(x.p.name) + '</b><div class="st">' + esc(x.p.shift) + '・' + x.days + ' 個上班日</div></td>' +
+          '<td class="n mh">' + fmtH(x.due) + '</td><td class="n">' + fmtH(x.lv) + '</td><td class="n">' + fmtH(x.ab) + '</td>' +
+          '<td><b style="color:' + c + '">' + x.rate.toFixed(1) + '%</b></td></tr>';
+      }).join('') + '</tbody></table></div>';
+  } else h += '<div class="empty">這段期間每個人的出勤率都在 ' + WARN + '% 以上</div>';
+  if (list.length > bad.length) h += '<p class="note"><a href="#" id="prT">' + (PR_ALL ? '只看低於 ' + WARN + '% 的人' : '顯示全部 ' + list.length + ' 人') + '</a></p>';
+  $('pr').innerHTML = h;
+  var t = $('prT');
+  if (t) t.onclick = function (e) { e.preventDefault(); PR_ALL = !PR_ALL; renderPR(r); };
 }
 
 // 某廠某樓有哪些組（人員表的「組別」）
@@ -659,6 +710,19 @@ function rollTodo() {
   D.people.forEach(function (p) { if (p.shift && p.emp && !off[p.emp] && onDuty(p, n) && match(p)) gs[[p.plant, p.floor, p.group, p.shift].join('|')] = 1; });
   D.rolls.forEach(function (x) { if (x.dN === n) done[[x.plant, x.floor, x.group, x.shift].join('|')] = 1; });
   return { todo: Object.keys(gs).filter(function (k) { return !done[k]; }).length };
+}
+// 今天的實到與待點名（目前篩選範圍）：點名勾「到」＋只請部分時數的人＝實到；在點名單上、還沒點名的組＝待點名
+function rollCount() {
+  var n = D.todayN, hrs = {}, done = {}, present = {}, real = 0, pending = 0;
+  D.leaves.forEach(function (l) { if (l.cc) return; l.byN.forEach(function (x) { if (x[0] === n && x[1] > 0) hrs[l.emp] = (hrs[l.emp] || 0) + x[1]; }); });
+  D.rolls.forEach(function (x) { if (x.dN !== n) return; done[[x.plant, x.floor, x.group, x.shift].join('|')] = 1; if (x.res === '到') present[x.emp] = 1; });
+  D.people.forEach(function (p) {
+    if (!p.emp || !onDuty(p, n) || !match(p)) return;
+    if (hrs[p.emp]) { if (hrs[p.emp] < hOf(p.shift)) real++; return; }   // 有請假：整天的不算，部分時數的算有到
+    if (present[p.emp]) real++;
+    else if (p.shift && !done[[p.plant, p.floor, p.group, p.shift].join('|')]) pending++;   // 沒排班別的人不在點名單上
+  });
+  return { real: real, pending: pending };
 }
 function renderRoll() {
   var n = D.todayN, box = $('roll');
