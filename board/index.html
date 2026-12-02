@@ -575,11 +575,11 @@ function render() {
       ? (function () {
           // 今天：實到只算點名勾「到」的人（加上只請部分時數、不在點名單上的人）；還沒點名的另外列「待點名」
           var rc = rollCount();
-          return tile('應到 / 實到', s.duty + ' / ' + rc.real + '<small>人</small>', '整天請假 ' + s.full + ' 人・曠職 ' + s.abs.length + ' 人' +
+          return tile('實到 / 應到', rc.real + ' / ' + s.duty + '<small>人</small>', '整天請假 ' + s.full + ' 人・曠職 ' + s.abs.length + ' 人' +
             (rc.pending ? '<br><span class="dn">待點名 ' + rc.pending + ' 人（' + (rollInfo && rollInfo.todo || 0) + ' 組還沒點名）</span>' : ''));
         })()
       : S.p === 'd'
-      ? tile('應到 / 實到', s.duty + ' / ' + Math.max(0, s.duty - s.full - s.abs.length) + '<small>人</small>', '整天請假 ' + s.full + ' 人・曠職 ' + s.abs.length + ' 人')
+      ? tile('實到 / 應到', Math.max(0, s.duty - s.full - s.abs.length) + ' / ' + s.duty + '<small>人</small>', '整天請假 ' + s.full + ' 人・曠職 ' + s.abs.length + ' 人')
       : tile('應出勤', fmtH(s.due) + '<small>小時</small>', s.hc + ' 人・' + s.days + ' 個上班日')) +
     tile(S.p === 'd' ? (isToday ? '今日請假' : '當日請假') : '請假人次', (S.p === 'd' ? s.ppl : s.cnt) + '<small>' + (S.p === 'd' ? '人' : '人次') + '</small>',
       '共 ' + fmtH(s.h) + ' 小時' + (S.p === 'd' ? '' : '・' + s.ppl + ' 人請過假')) +
@@ -703,7 +703,7 @@ function groupsOf(pl, fl) {
 
 /* ===== 點名（只有組長；只在「日」＋今天顯示） ===== */
 var ROLL_OPEN = {};
-// 課長以上：只算還有幾組沒點名（顯示在「應到／實到」提醒）
+// 課長以上：只算還有幾組沒點名（顯示在「實到／應到」提醒）
 function rollTodo() {
   var n = D.todayN, off = {}, gs = {}, done = {};
   D.leaves.forEach(function (l) { l.byN.forEach(function (x) { if (x[0] === n && x[1] > 0) off[l.emp] = 1; }); });
