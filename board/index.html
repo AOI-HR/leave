@@ -443,11 +443,15 @@ function stats(a, b, f) {
     due += dayDue;
   }
   var h = 0, cntL = 0, who = {}, full = {}, byT = {}, rows = [], late = 0;
+  // 借調：cc 是借調期間原組看到的副本，只列名單不計時數；同一張假單的借入組那筆也在範圍內時就不重複列
+  var mainIds = {};
+  D.leaves.forEach(function (l) { if (!l.cc && match(l, f)) mainIds[l.id] = 1; });
   D.leaves.forEach(function (l) {
     if (!match(l, f)) return;
     var lh = 0;
     l.byN.forEach(function (x) { if (x[0] >= a && x[0] <= b) lh += x[1]; });
     if (!lh) return;
+    if (l.cc) { if (!mainIds[l.id]) rows.push({ l: l, h: lh }); return; }
     h += lh; cntL++; who[l.emp] = 1; if (l.late) late++;
     byT[l.type] = (byT[l.type] || 0) + lh;
     if (a === b && lh >= hOf(l.shift)) full[l.emp] = 1;
@@ -614,7 +618,10 @@ function render() {
   var lh = rows.map(function (x) {
     var l = x.l;
     var when = same(l) ? (S.p === 'd' ? '' : md(l.sN) + ' ') + l.s.slice(11) + '–' + l.e.slice(11) : md(l.sN) + ' ' + l.s.slice(11) + ' ～ ' + md(l.eN) + ' ' + l.e.slice(11);
-    return '<tr><td>' + esc(l.floor || '—') + (S.plant === 'all' ? '<div class="st">' + esc(l.plant) + '</div>' : '') + '</td><td><b>' + esc(l.name) + '</b><div class="st">' + esc(l.shift) + '</div></td>' +
+    return '<tr><td>' + esc(l.floor || '—') + (S.plant === 'all' ? '<div class="st">' + esc(l.plant) + '</div>' : '') + '</td><td><b>' + esc(l.name) + '</b>' +
+      (l.sup ? ' <b class="sup">支援・借自' + esc(gName(l.sup)) + '</b>' : '') +
+      (l.cc ? ' <b class="sup">借調至 ' + esc(l.cc) + '（不計入本組）</b>' : '') +
+      '<div class="st">' + esc(l.shift) + '</div></td>' +
       '<td><span class="pill" style="background:' + tcol(l.type) + '">' + esc(l.type) + '</span>' + (l.late ? ' <span class="late">補請</span>' : '') + '</td>' +
       '<td class="wrap">' + when + '<div class="st">' + fmtH(x.h) + ' 小時・' + l.st + '</div>' +
       (l.why ? '<div class="why">事由：' + esc(l.why) + '</div>' : '') +
