@@ -33,6 +33,9 @@
   header .ib{border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);border-radius:9px;padding:6px 10px;color:#fff;font-size:13px;white-space:nowrap;flex:none}
   header .ib:hover{background:rgba(255,255,255,.2)}
   header .ib.spinning{animation:sp .9s linear infinite}
+  #backBtn{font-size:14px;font-weight:700;max-width:46vw;overflow:hidden;text-overflow:ellipsis}
+  #backT{font-weight:400;opacity:.85;margin-left:6px}
+  @media (max-width:560px){ #backT{display:none} }
   #menu{position:absolute;right:12px;top:100%;margin-top:6px;background:#fff;color:var(--ink);border-radius:12px;box-shadow:0 10px 30px rgba(30,15,60,.3);padding:6px;min-width:220px;z-index:9}
   #menu .mi{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:8px;font-size:14px}
   #menu .mi:hover{background:#f3f0fa}
@@ -197,6 +200,7 @@
   <header>
     <svg class="logo" viewBox="17 16 80 40" fill="#fff" role="img" aria-label="AOI"><path d="M34.8 18H45L59.7 51.5H49.3L39.8 30.5L34.4 42.3H41.6L37.6 51.5H19.8Z"/><path fill-rule="evenodd" d="M84.1 34.8A14.6 17.5 0 1 0 54.9 34.8A14.6 17.5 0 1 0 84.1 34.8ZM74.8 34.2A5 7.6 0 1 0 64.8 34.2A5 7.6 0 1 0 74.8 34.2Z"/><rect x="85" y="18" width="8.6" height="33.5"/><rect x="17" y="53" width="80" height="2.1"/></svg>
     <h1>主管看板</h1><span class="tag hide" id="demoTag">範例資料</span>
+    <button class="ib hide" id="backBtn" title="回上一層">‹ 返回<span id="backT"></span></button>
     <span class="sp"></span>
     <span class="who" id="who"></span>
     <button class="ib hide" id="instBtn">安裝 APP</button>
@@ -651,10 +655,26 @@ function render() {
 
   renderAlert();
   renderPR(r);
+  renderBack();
 
   $('foot').innerHTML = '出勤率 ＝（應出勤時數 − 請假時數）÷ 應出勤時數。應出勤：人員表上這個範圍的人，扣掉輪休日、還沒到職的日子，日班、夜班每天 ' + hOf('日班') + ' 小時。' +
     '請假：待審核＋已匯出的假單（不符規定的不算），依班別上班時間逐日計算。曠職：組長點名沒勾到的人，整班算缺勤（沒點名的組不會有曠職）。遲到沒有打卡資料，所以不在內。<br>資料更新：' + esc(D.now) + '（每 ' + REFRESH_MIN + ' 分鐘自動更新，也可按右上 ⟳）';
   saveView();
+}
+
+// 某個廠有人的樓層（＝課）
+function floorsOf(pl) { return D.floorList.filter(function (f) { return f[0] === pl && D.people.some(function (p) { return p.plant === pl && p.floor === f[1]; }); }); }
+// 「‹ 返回」要回到哪一層：組 → 課 → 廠 → 全部廠；只有一個選項的那層跳過（例如經理只有一個廠）。沒有上一層回 null
+function backTarget() {
+  if (S.group !== 'all') return { p: S.plant, f: S.floor, g: 'all', t: (S.floor || '未填') + ' 課' };
+  if (S.floor !== 'all' && floorsOf(S.plant).length > 1) return { p: S.plant, f: 'all', g: 'all', t: S.plant };
+  if (S.plant !== 'all' && D.plants.length > 1) return { p: 'all', f: 'all', g: 'all', t: '全部廠' };
+  return null;
+}
+function renderBack() {
+  var b = backTarget();
+  $('backBtn').classList.toggle('hide', !b);
+  $('backT').textContent = b ? b.t : '';
 }
 
 // 主管的 80% 警示：可以一層一層點進去 廠 → 課（一個樓層＝一個課）→ 組 → 個人。
@@ -672,7 +692,7 @@ function renderAlert() {
   function info(s) { return s.hc + ' 人・請假 ' + fmtH(s.h) + ' 時・曠職 ' + s.abs.length; }
   // 這一層的子項目
   var cur = F(S.plant, S.floor, S.group), lv, items = [];
-  var flOf = function (pl) { return D.floorList.filter(function (f) { return f[0] === pl && D.people.some(function (p) { return p.plant === pl && p.floor === f[1]; }); }); };
+  var flOf = floorsOf;
   if (S.plant === 'all') {
     lv = '廠';
     items = D.plants.map(function (pl) { return { name: pl, go: { p: pl, f: 'all', g: 'all' }, s: stats(a, b, F(pl, 'all', 'all')) }; });
@@ -686,16 +706,13 @@ function renderAlert() {
       items = gs.map(function (g) { return { name: gName(g), go: { p: S.plant, f: S.floor, g: g }, s: stats(a, b, F(S.plant, S.floor, g)) }; });
     } else lv = '人';
   }
-  // 路徑：全部廠 › 五股廠 › 7F 課 › A組（只有一個選項的那層不能回去，例如經理只有一個廠）
+  // 路徑：全部廠 › 五股廠 › 7F 課 › A組（只顯示目前在哪；回上一層用頁首的「‹ 返回」）
   var crumbs = [];
-  if (D.plants.length > 1) crumbs.push({ t: '全部廠', go: { p: 'all', f: 'all', g: 'all' } });
-  if (S.plant !== 'all') crumbs.push({ t: S.plant, go: flOf(S.plant).length > 1 ? { p: S.plant, f: 'all', g: 'all' } : null });
-  if (S.floor !== 'all') crumbs.push({ t: (S.floor || '未填') + ' 課', go: { p: S.plant, f: S.floor, g: 'all' } });
-  if (S.group !== 'all') crumbs.push({ t: gName(S.group), go: null });
-  var path = crumbs.map(function (c, i) {
-    var last = i === crumbs.length - 1;
-    return last || !c.go ? '<b>' + esc(c.t) + '</b>' : '<a href="#" data-go="' + esc(JSON.stringify(c.go)) + '">' + esc(c.t) + '</a>';
-  }).join(' › ');
+  if (D.plants.length > 1) crumbs.push('全部廠');
+  if (S.plant !== 'all') crumbs.push(S.plant);
+  if (S.floor !== 'all') crumbs.push((S.floor || '未填') + ' 課');
+  if (S.group !== 'all') crumbs.push(gName(S.group));
+  var path = crumbs.map(function (c, i) { return i === crumbs.length - 1 ? '<b>' + esc(c) + '</b>' : esc(c); }).join(' › ');
   var me = stats(a, b, cur);
   var html = '<h2>出勤率低於 ' + WARN + '% 警示 <small>' + dd(S.d).y + ' 年 ' + dd(S.d).m + ' 月（' + md(a) + '～' + md(b) + '）</small></h2>' +
     '<div style="margin:2px 0 10px">' + (path || '<b>我的範圍</b>') + '・整體 ' + cell(me.rate) + '</div>';
@@ -1020,6 +1037,7 @@ $('dA').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { setC(n
 $('dB').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { setC(S.a, n); render(); } };
 $('dt').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { S.d = clampD(n); render(); } };
 function clampD(n) { return Math.max(D.fromN, Math.min(D.todayN + 90, n)); }
+$('backBtn').onclick = function () { var b = backTarget(); if (b) { S.plant = b.p; S.floor = b.f; S.group = b.g; render(); } };
 $('gt').onclick = function (e) { var tr = e.target.closest('tr[data-p]'); if (tr) { S.plant = tr.dataset.p; S.floor = tr.dataset.f; S.group = tr.dataset.g || 'all'; render(); } };
 $('rf').onclick = function () { refresh(true); };
 var tip = $('tip');
