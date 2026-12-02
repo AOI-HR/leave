@@ -231,6 +231,7 @@
       <div class="card"><h2 id="lsT">請假名單</h2><div class="scroll"><table id="ls"></table></div></div>
     </div>
 
+    <div class="card hide" id="al" style="margin-top:14px"></div>
     <div class="card" id="pr" style="margin-top:14px"></div>
 
     <p class="note" id="foot"></p>
@@ -648,11 +649,65 @@ function render() {
   $('ls').innerHTML = (lh || ph || ah) ? '<thead><tr><th>樓層</th><th>姓名</th><th>假別</th><th>時間</th></tr></thead><tbody>' + ah + lh + ph + '</tbody>'
     : '<tbody><tr><td class="empty">沒有人請假</td></tr></tbody>';
 
+  renderAlert();
   renderPR(r);
 
   $('foot').innerHTML = '出勤率 ＝（應出勤時數 − 請假時數）÷ 應出勤時數。應出勤：人員表上這個範圍的人，扣掉輪休日、還沒到職的日子，日班、夜班每天 ' + hOf('日班') + ' 小時。' +
     '請假：待審核＋已匯出的假單（不符規定的不算），依班別上班時間逐日計算。曠職：組長點名沒勾到的人，整班算缺勤（沒點名的組不會有曠職）。遲到沒有打卡資料，所以不在內。<br>資料更新：' + esc(D.now) + '（每 ' + REFRESH_MIN + ' 分鐘自動更新，也可按右上 ⟳）';
   saveView();
+}
+
+// 主管的 80% 警示（依主管表「職稱」）：課長＝這個月哪天整課低於；經理＝哪個課這個月低於；協理＝哪個廠這個月低於。
+// 一個樓層＝一個課。算選的那天所在的月，只算到今天（不含預排假），不受上方樓層／組別／班別篩選影響。
+function renderAlert() {
+  var box = $('al'), role = String(D.me.role || '');
+  var isK = /課長/.test(role), isM = /經理/.test(role), isX = /協理/.test(role);
+  if (/組長/.test(role) && !isK && !isM && !isX) { box.classList.add('hide'); return; }
+  if (!isK && !isM && !isX) isK = isM = isX = true;   // 沒填職稱的主管：三種都給
+  var a = monthStart(S.d), b = Math.min(monthEnd(S.d), D.todayN);
+  var mon = dd(S.d).y + ' 年 ' + dd(S.d).m + ' 月';
+  if (b < a) { box.classList.add('hide'); return; }
+  function all(pl, fl) { return { plant: pl, floor: fl, group: 'all', shift: 'all' }; }
+  function cls(v) { return v != null && v < WARN; }
+  function cell(v) { return v == null ? '—' : '<b style="color:' + (cls(v) ? 'var(--bad)' : col(v)) + '">' + (cls(v) ? '⚠ ' : '') + v.toFixed(1) + '%</b>'; }
+  var floors = D.floorList.filter(function (f) { return D.people.some(function (p) { return p.plant === f[0] && p.floor === f[1]; }); });
+  var html = '<h2>出勤率低於 ' + WARN + '% 警示 <small>' + mon + '（' + md(a) + '～' + md(b) + '）・一個樓層＝一個課</small></h2>', any = false;
+  function sec(t, rows, n, empty) {
+    html += '<h3 style="margin:12px 0 6px;font-size:15px">' + t + (n ? '・<span style="color:var(--bad)">⚠ ' + n + ' 筆</span>' : '') + '</h3>';
+    html += rows.length ? '<div class="scroll"><table><tbody>' + rows.join('') + '</tbody></table></div>' : '<div class="empty">' + empty + '</div>';
+    if (n) any = true;
+  }
+  function tr(red, tds) { return '<tr' + (red ? ' style="background:#fdecea"' : '') + '>' + tds.map(function (x) { return '<td>' + x + '</td>'; }).join('') + '</tr>'; }
+  if (isK) {
+    // 課長：這個月每天、每個課的整課出勤率，只列低於的那天
+    var rows = [];
+    for (var n = a; n <= b; n++) floors.forEach(function (f) {
+      var s = stats(n, n, all(f[0], f[1]));
+      if (cls(s.rate)) rows.push(tr(true, [md(n) + '（' + WK[wd(n)] + '）', esc(f[0] + ' ' + (f[1] || '未填')), '應到 ' + s.duty + ' 人・請假 ' + fmtH(s.h) + ' 時・曠職 ' + s.abs.length, cell(s.rate)]));
+    });
+    sec('哪天整課低於 ' + WARN + '%', rows, rows.length, '這個月每一天每個課都在 ' + WARN + '% 以上');
+  }
+  if (isM) {
+    // 經理：每個課這個月的出勤率，低於的排前面標紅
+    var fs = floors.map(function (f) { return { f: f, s: stats(a, b, all(f[0], f[1])) }; }).filter(function (x) { return x.s.rate != null; })
+      .sort(function (x, y) { return x.s.rate - y.s.rate; });
+    var bad = fs.filter(function (x) { return cls(x.s.rate); }).length;
+    sec('哪個課低於 ' + WARN + '%', fs.map(function (x) {
+      return tr(cls(x.s.rate), [esc(x.f[0] + ' ' + (x.f[1] || '未填')), x.s.hc + ' 人・請假 ' + fmtH(x.s.h) + ' 時・曠職 ' + x.s.abs.length, cell(x.s.rate)]);
+    }), bad, '沒有課的資料');
+  }
+  if (isX) {
+    // 協理：每個廠這個月的出勤率
+    var ps = D.plants.map(function (pl) { return { pl: pl, s: stats(a, b, all(pl, 'all')) }; }).filter(function (x) { return x.s.rate != null; })
+      .sort(function (x, y) { return x.s.rate - y.s.rate; });
+    var badP = ps.filter(function (x) { return cls(x.s.rate); }).length;
+    sec('哪個廠低於 ' + WARN + '%', ps.map(function (x) {
+      return tr(cls(x.s.rate), [esc(x.pl), x.s.hc + ' 人・請假 ' + fmtH(x.s.h) + ' 時・曠職 ' + x.s.abs.length, cell(x.s.rate)]);
+    }), badP, '沒有廠的資料');
+  }
+  box.innerHTML = html;
+  box.style.borderLeft = any ? '4px solid var(--bad)' : '';
+  box.classList.remove('hide');
 }
 
 // 人員出勤率：每個人（應出勤 − 請假 − 曠職）÷ 應出勤；低於 WARN% 標紅。
