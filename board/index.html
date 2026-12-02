@@ -657,57 +657,96 @@ function render() {
   saveView();
 }
 
-// 主管的 80% 警示（依主管表「職稱」）：課長＝這個月哪天整課低於；經理＝哪個課這個月低於；協理＝哪個廠這個月低於。
-// 一個樓層＝一個課。算選的那天所在的月，只算到今天（不含預排假），不受上方樓層／組別／班別篩選影響。
+// 主管的 80% 警示：可以一層一層點進去 廠 → 課（一個樓層＝一個課）→ 組 → 個人。
+// 看得到哪些廠／課由主管表「範圍」決定（伺服器只給範圍內的資料）：協理（全部）從廠開始，經理（一個廠）從課開始，課長（一個樓層）從組開始。
+// 點一列＝把上方篩選切到那個廠／課／組，整個看板跟著換；上面的路徑可以點回上一層。
+// 算選的那天所在的月，只算到今天（不含預排假）；班別篩選不影響。組長看下方「人員出勤率」就好，不顯示這張。
 function renderAlert() {
   var box = $('al'), role = String(D.me.role || '');
-  var isK = /課長/.test(role), isM = /經理/.test(role), isX = /協理/.test(role);
-  if (/組長/.test(role) && !isK && !isM && !isX) { box.classList.add('hide'); return; }
-  if (!isK && !isM && !isX) isK = isM = isX = true;   // 沒填職稱的主管：三種都給
+  if (/組長/.test(role) && !/課長|經理|協理/.test(role)) { box.classList.add('hide'); return; }
   var a = monthStart(S.d), b = Math.min(monthEnd(S.d), D.todayN);
-  var mon = dd(S.d).y + ' 年 ' + dd(S.d).m + ' 月';
   if (b < a) { box.classList.add('hide'); return; }
-  function all(pl, fl) { return { plant: pl, floor: fl, group: 'all', shift: 'all' }; }
-  function cls(v) { return v != null && v < WARN; }
-  function cell(v) { return v == null ? '—' : '<b style="color:' + (cls(v) ? 'var(--bad)' : col(v)) + '">' + (cls(v) ? '⚠ ' : '') + v.toFixed(1) + '%</b>'; }
-  var floors = D.floorList.filter(function (f) { return D.people.some(function (p) { return p.plant === f[0] && p.floor === f[1]; }); });
-  var html = '<h2>出勤率低於 ' + WARN + '% 警示 <small>' + mon + '（' + md(a) + '～' + md(b) + '）・一個樓層＝一個課</small></h2>', any = false;
-  function sec(t, rows, n, empty) {
-    html += '<h3 style="margin:12px 0 6px;font-size:15px">' + t + (n ? '・<span style="color:var(--bad)">⚠ ' + n + ' 筆</span>' : '') + '</h3>';
-    html += rows.length ? '<div class="scroll"><table><tbody>' + rows.join('') + '</tbody></table></div>' : '<div class="empty">' + empty + '</div>';
-    if (n) any = true;
+  function F(pl, fl, gp) { return { plant: pl, floor: fl, group: gp, shift: 'all' }; }
+  function low(v) { return v != null && v < WARN; }
+  function cell(v) { return v == null ? '—' : '<b style="color:' + (low(v) ? 'var(--bad)' : col(v)) + '">' + (low(v) ? '⚠ ' : '') + v.toFixed(1) + '%</b>'; }
+  function info(s) { return s.hc + ' 人・請假 ' + fmtH(s.h) + ' 時・曠職 ' + s.abs.length; }
+  // 這一層的子項目
+  var cur = F(S.plant, S.floor, S.group), lv, items = [];
+  var flOf = function (pl) { return D.floorList.filter(function (f) { return f[0] === pl && D.people.some(function (p) { return p.plant === pl && p.floor === f[1]; }); }); };
+  if (S.plant === 'all') {
+    lv = '廠';
+    items = D.plants.map(function (pl) { return { name: pl, go: { p: pl, f: 'all', g: 'all' }, s: stats(a, b, F(pl, 'all', 'all')) }; });
+  } else if (S.floor === 'all') {
+    lv = '課';
+    items = flOf(S.plant).map(function (f) { return { name: (f[1] || '未填') + ' 課', go: { p: S.plant, f: f[1], g: 'all' }, s: stats(a, b, F(S.plant, f[1], 'all')) }; });
+  } else {
+    var gs = groupsOf(S.plant, S.floor);
+    if (S.group === 'all' && (gs.length > 1 || (gs.length === 1 && gs[0]))) {
+      lv = '組';
+      items = gs.map(function (g) { return { name: gName(g), go: { p: S.plant, f: S.floor, g: g }, s: stats(a, b, F(S.plant, S.floor, g)) }; });
+    } else lv = '人';
   }
-  function tr(red, tds) { return '<tr' + (red ? ' style="background:#fdecea"' : '') + '>' + tds.map(function (x) { return '<td>' + x + '</td>'; }).join('') + '</tr>'; }
-  if (isK) {
-    // 課長：這個月每天、每個課的整課出勤率，只列低於的那天
-    var rows = [];
-    for (var n = a; n <= b; n++) floors.forEach(function (f) {
-      var s = stats(n, n, all(f[0], f[1]));
-      if (cls(s.rate)) rows.push(tr(true, [md(n) + '（' + WK[wd(n)] + '）', esc(f[0] + ' ' + (f[1] || '未填')), '應到 ' + s.duty + ' 人・請假 ' + fmtH(s.h) + ' 時・曠職 ' + s.abs.length, cell(s.rate)]));
-    });
-    sec('哪天整課低於 ' + WARN + '%', rows, rows.length, '這個月每一天每個課都在 ' + WARN + '% 以上');
+  // 路徑：全部廠 › 五股廠 › 7F 課 › A組（只有一個選項的那層不能回去，例如經理只有一個廠）
+  var crumbs = [];
+  if (D.plants.length > 1) crumbs.push({ t: '全部廠', go: { p: 'all', f: 'all', g: 'all' } });
+  if (S.plant !== 'all') crumbs.push({ t: S.plant, go: flOf(S.plant).length > 1 ? { p: S.plant, f: 'all', g: 'all' } : null });
+  if (S.floor !== 'all') crumbs.push({ t: (S.floor || '未填') + ' 課', go: { p: S.plant, f: S.floor, g: 'all' } });
+  if (S.group !== 'all') crumbs.push({ t: gName(S.group), go: null });
+  var path = crumbs.map(function (c, i) {
+    var last = i === crumbs.length - 1;
+    return last || !c.go ? '<b>' + esc(c.t) + '</b>' : '<a href="#" data-go="' + esc(JSON.stringify(c.go)) + '">' + esc(c.t) + '</a>';
+  }).join(' › ');
+  var me = stats(a, b, cur);
+  var html = '<h2>出勤率低於 ' + WARN + '% 警示 <small>' + dd(S.d).y + ' 年 ' + dd(S.d).m + ' 月（' + md(a) + '～' + md(b) + '）</small></h2>' +
+    '<div style="margin:2px 0 10px">' + (path || '<b>我的範圍</b>') + '・整體 ' + cell(me.rate) + '</div>';
+  var nBad = 0;
+  if (lv !== '人') {
+    items = items.filter(function (x) { return x.s.rate != null; }).sort(function (x, y) { return x.s.rate - y.s.rate; });
+    nBad = items.filter(function (x) { return low(x.s.rate); }).length;
+    html += '<h3 style="margin:8px 0 6px;font-size:15px">哪個' + lv + '低於 ' + WARN + '%' + (nBad ? '・<span style="color:var(--bad)">⚠ ' + nBad + ' 個</span>' : '・沒有') + ' <small class="st">點一列看裡面</small></h3>';
+    html += items.length ? '<div class="scroll"><table><tbody>' + items.map(function (x) {
+      return '<tr class="click" data-go="' + esc(JSON.stringify(x.go)) + '"' + (low(x.s.rate) ? ' style="background:#fdecea"' : '') + '><td><b>' + esc(x.name) + '</b> ›</td><td>' + info(x.s) + '</td><td>' + cell(x.s.rate) + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : '<div class="empty">沒有資料</div>';
+  } else {
+    var ppl = personRates(a, b, cur), badP = ppl.filter(function (x) { return low(x.rate); });
+    nBad = badP.length;
+    html += '<h3 style="margin:8px 0 6px;font-size:15px">哪位低於 ' + WARN + '%' + (nBad ? '・<span style="color:var(--bad)">⚠ ' + nBad + ' 人</span>' : '・沒有') + '</h3>';
+    html += ppl.length ? '<div class="scroll"><table><tbody>' + ppl.map(function (x) {
+      return '<tr' + (low(x.rate) ? ' style="background:#fdecea"' : '') + '><td><b>' + esc(x.p.name) + '</b><div class="st">' + esc(x.p.shift) + '・' + x.days + ' 個上班日</div></td><td>請假 ' + fmtH(x.lv) + ' 時・曠職 ' + fmtH(x.ab) + ' 時</td><td>' + cell(x.rate) + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : '<div class="empty">沒有人</div>';
   }
-  if (isM) {
-    // 經理：每個課這個月的出勤率，低於的排前面標紅
-    var fs = floors.map(function (f) { return { f: f, s: stats(a, b, all(f[0], f[1])) }; }).filter(function (x) { return x.s.rate != null; })
-      .sort(function (x, y) { return x.s.rate - y.s.rate; });
-    var bad = fs.filter(function (x) { return cls(x.s.rate); }).length;
-    sec('哪個課低於 ' + WARN + '%', fs.map(function (x) {
-      return tr(cls(x.s.rate), [esc(x.f[0] + ' ' + (x.f[1] || '未填')), x.s.hc + ' 人・請假 ' + fmtH(x.s.h) + ' 時・曠職 ' + x.s.abs.length, cell(x.s.rate)]);
-    }), bad, '沒有課的資料');
-  }
-  if (isX) {
-    // 協理：每個廠這個月的出勤率
-    var ps = D.plants.map(function (pl) { return { pl: pl, s: stats(a, b, all(pl, 'all')) }; }).filter(function (x) { return x.s.rate != null; })
-      .sort(function (x, y) { return x.s.rate - y.s.rate; });
-    var badP = ps.filter(function (x) { return cls(x.s.rate); }).length;
-    sec('哪個廠低於 ' + WARN + '%', ps.map(function (x) {
-      return tr(cls(x.s.rate), [esc(x.pl), x.s.hc + ' 人・請假 ' + fmtH(x.s.h) + ' 時・曠職 ' + x.s.abs.length, cell(x.s.rate)]);
-    }), badP, '沒有廠的資料');
-  }
+  // 整個範圍這個月哪幾天低於（課長要看哪天整課出勤不佳）
+  var days = [];
+  for (var n = a; n <= b; n++) { var s = stats(n, n, cur); if (low(s.rate)) days.push(md(n) + '（' + WK[wd(n)] + '）' + s.rate.toFixed(1) + '%'); }
+  html += '<p class="note" style="margin-top:10px">' + (days.length ? '<span style="color:var(--bad)">⚠ 這個月整體低於 ' + WARN + '% 的日子：' + days.join('、') + '</span>' : '這個月每一天整體都在 ' + WARN + '% 以上') + '</p>';
   box.innerHTML = html;
-  box.style.borderLeft = any ? '4px solid var(--bad)' : '';
+  box.style.borderLeft = (nBad || days.length || low(me.rate)) ? '4px solid var(--bad)' : '';
   box.classList.remove('hide');
+  box.onclick = function (e) {
+    var t = e.target.closest('[data-go]');
+    if (!t) return;
+    e.preventDefault();
+    var g = JSON.parse(t.dataset.go);
+    S.plant = g.p; S.floor = g.f; S.group = g.g;
+    render();
+    box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+}
+
+// 每個人 a～b 的出勤率（f 篩選範圍，預設上方篩選），低的排前面
+function personRates(a, b, f) {
+  var lh = {}, ah = {}, list = [];
+  D.leaves.forEach(function (l) { if (l.cc) return; l.byN.forEach(function (x) { if (x[0] >= a && x[0] <= b) lh[l.emp] = (lh[l.emp] || 0) + x[1]; }); });
+  D.rolls.forEach(function (x) { if (x.res === '曠職' && x.dN >= a && x.dN <= b) ah[x.emp] = (ah[x.emp] || 0) + hOf(x.shift); });
+  D.people.forEach(function (p) {
+    if (!p.emp || !match(p, f)) return;
+    var due = 0, days = 0;
+    for (var n = a; n <= b; n++) if (onDuty(p, n)) { due += hOf(p.shift); days++; }
+    if (!due) return;
+    var off = Math.min(due, (lh[p.emp] || 0) + (ah[p.emp] || 0));
+    list.push({ p: p, due: due, days: days, lv: lh[p.emp] || 0, ab: ah[p.emp] || 0, rate: (1 - off / due) * 100 });
+  });
+  return list.sort(function (x, y) { return x.rate - y.rate || (x.p.floor + x.p.group + x.p.name).localeCompare(y.p.floor + y.p.group + y.p.name); });
 }
 
 // 人員出勤率：每個人（應出勤 − 請假 − 曠職）÷ 應出勤；低於 WARN% 標紅。
@@ -717,19 +756,7 @@ function renderPR(r) {
   var title = '人員出勤率 <small>低於 ' + WARN + '% 標紅';
   if (b < a) { $('pr').innerHTML = '<h2>' + title + '</small></h2><div class="empty">還沒到這段期間</div>'; return; }
   title += '・' + ymd(a) + ' ～ ' + ymd(b);
-  var lh = {}, ah = {};
-  D.leaves.forEach(function (l) { if (l.cc) return; l.byN.forEach(function (x) { if (x[0] >= a && x[0] <= b) lh[l.emp] = (lh[l.emp] || 0) + x[1]; }); });
-  D.rolls.forEach(function (x) { if (x.res === '曠職' && x.dN >= a && x.dN <= b) ah[x.emp] = (ah[x.emp] || 0) + hOf(x.shift); });
-  var list = [];
-  D.people.forEach(function (p) {
-    if (!p.emp || !match(p)) return;
-    var due = 0, days = 0;
-    for (var n = a; n <= b; n++) if (onDuty(p, n)) { due += hOf(p.shift); days++; }
-    if (!due) return;
-    var off = Math.min(due, (lh[p.emp] || 0) + (ah[p.emp] || 0));
-    list.push({ p: p, due: due, days: days, lv: lh[p.emp] || 0, ab: ah[p.emp] || 0, rate: (1 - off / due) * 100 });
-  });
-  list.sort(function (x, y) { return x.rate - y.rate || (x.p.floor + x.p.group + x.p.name).localeCompare(y.p.floor + y.p.group + y.p.name); });
+  var list = personRates(a, b);
   var bad = list.filter(function (x) { return x.rate < WARN; });
   var show = PR_ALL ? list : bad;
   var h = '<h2>' + title + '・' + (bad.length ? '<span style="color:var(--bad)">⚠ ' + bad.length + ' 人</span>' : '沒有人') + '低於 ' + WARN + '%</small></h2>';
