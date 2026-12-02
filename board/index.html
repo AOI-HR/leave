@@ -746,6 +746,12 @@ var LOAN_QT = null;
 var LOAN_SEQ = 0;    // 搜尋序號：只採用最新一次的回應
 function loanSearch(v) {
   var my = ++LOAN_SEQ;
+  if (DEMO) {   // 範例：直接從範例人員找
+    LOAN_LAST = D.people.filter(function (p) { return p.emp.indexOf(v.toUpperCase()) >= 0 || p.name.indexOf(v) >= 0; }).slice(0, 20)
+      .map(function (p) { return { emp: p.emp, name: p.name, plant: p.plant, floor: p.floor, group: p.group, loaned: !!p.from }; });
+    loanShowRows();
+    return;
+  }
   post({ act: 'empsearch', user: USER, token: TOKEN, q: v }).then(function (d) {
     if (my !== LOAN_SEQ) return;
     if (!d.ok) {
@@ -760,7 +766,7 @@ function renderLoan() {
   var box = $('loan'), loans = D.loans || [], mine = !!D.me.canRoll;
   if (!mine && !loans.length) { box.classList.add('hide'); return; }
   var html = '<h2>借調 <small>組別之間借人。借出、借入的組長都能收回；歸還日的隔天自動回原組</small></h2>';
-  if (mine && !DEMO) {
+  if (mine) {
     var mg = D.me.groups || [];
     var toOpts = mg.map(function (g) { return '<option value="' + esc(g[0] + '|' + g[1] + '|' + g[2]) + '">' + esc(g[0] + ' ' + g[1] + ' ' + gName(g[2])) + '</option>'; }).join('');
     html += '<details class="rl" id="loanNew"><summary><b>送借調單</b>　搜尋員工，可以一次選多人</summary><div class="rlb loanF">' +
@@ -830,6 +836,7 @@ function renderLoan() {
       if (!confirm('借入 ' + tgt.floor + ' ' + gName(tgt.group) + '，共 ' + n + ' 人：\n' +
         LOAN_PICK.map(function (x) { return x.name + '（' + x.emp + '，' + x.floor + ' ' + gName(x.group) + '）'; }).join('\n') +
         '\n' + s + ' ～ ' + e + '\n確定送出？（會寄信通知原組組長）')) return;
+      if (DEMO) { LOAN_PICK = []; LOAN_LAST = []; alert('（範例）借調單已送出（' + n + ' 人），已通知原組組長'); render(); return; }
       call({ act: 'loan', user: USER, token: TOKEN, emps: LOAN_PICK.map(function (x) { return x.emp; }).join(','),
         tp: tgt.plant, tf: tgt.floor, tg: tgt.group, start: s.replace(/-/g, '/'), end: e.replace(/-/g, '/') }, 'roll')
         .then(function (res) {
@@ -971,10 +978,39 @@ function demoData() {
       // 過去的點名：偶爾有人曠職（今天的還沒點）
       if (n < today && n > today - 60 && R() < .006) rolls.push({ d: ymd(n), shift: s.shift, plant: s.plant, floor: s.floor, group: s.group, emp: s.emp, name: s.name, res: '曠職', by: '範例組長', at: ymd(n) + ' 08:52' });
     });  }
+  // 借調：挑幾個人借到別組（同樓層或跨樓層），期間是前天～後天；借調期間的假算在借入組（sup），原組看得到副本（cc）
+  leaves.forEach(function (l, i) { l.id = 'L' + (100000 + i); });
+  var loans = [], lsN = today - 2, le = today + 3;
+  [3, 17, 31, 46, 60, 75].forEach(function (k, j) {
+    var s = staff[k % staff.length];
+    if (!s || s.loaned) return;
+    var other = j % 2 ? floors[(floors.findIndex(function (f) { return f[0] === s.plant && f[1] === s.floor; }) + 1) % floors.length] : [s.plant, s.floor];
+    var tg = 'ABC'.replace(s.group, '').charAt(j % 2), tp = other[0], tf = other[1];
+    s.loaned = 1;
+    var pi = people.findIndex(function (p) { return p[6] === s.emp; });
+    people[pi] = [tp, tf, s.shift, s.rest, s.hire, tg, s.emp, s.name, s.group];
+    // 保證借調期間有一張假（明天全天）
+    var byD = {}; byD[ymd(today + 1)] = 8;
+    leaves.push({ id: 'L9' + j, emp: s.emp, name: s.name, plant: s.plant, floor: s.floor, group: s.group, shift: s.shift, type: '事假',
+      s: ymd(today + 1) + (s.shift === '日班' ? ' 08:30' : ' 20:30'), e: (s.shift === '日班' ? ymd(today + 1) + ' 17:30' : ymd(today + 2) + ' 05:30'),
+      st: '待審核', late: 0, by: byD, why: '家裡有事', lateWhy: '' });
+    leaves.slice().forEach(function (l) {
+      if (l.emp !== s.emp || l.cc) return;
+      var inL = {}, outL = {};
+      Object.keys(l.by).forEach(function (d) { var dn0 = dn(d); (dn0 >= lsN && dn0 <= le ? inL : outL)[d] = l.by[d]; });
+      if (!Object.keys(inL).length) return;
+      var cc = Object.assign({}, l, { by: inL, cc: tf + ' ' + tg + '組' });
+      if (Object.keys(outL).length) { l.by = outL; leaves.push(Object.assign({}, l, { by: inL, plant: tp, floor: tf, group: tg, sup: s.group })); }
+      else { l.plant = tp; l.floor = tf; l.group = tg; l.sup = s.group; l.by = inL; }
+      leaves.push(cc);
+    });
+    loans.push({ id: 'LN' + j, emp: s.emp, name: s.name, fromTxt: s.plant + ' ' + s.floor + ' ' + s.group + '組', toTxt: tp + ' ' + tf + ' ' + tg + '組',
+      s: ymd(lsN), e: ymd(le), who: '範例組長', can: true });
+  });
   var t = new Date();
-  return { ok: true, me: { name: '範例組長', role: '組長', scope: '全部（範例）', canRoll: true }, today: ymd(today), from: ymd(from),
+  return { ok: true, me: { name: '範例組長', role: '組長', scope: '全部（範例）', canRoll: true, groups: floors.map(function (f) { return [f[0], f[1], 'A']; }) }, today: ymd(today), from: ymd(from),
     now: ymd(today) + ' ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'),
-    shiftH: { '日班': 8, '夜班': 8 }, rollDeadline: { '日班': '09:00', '夜班': '21:00' }, floors: floors, people: people, leaves: leaves, punches: punches, rolls: rolls };
+    shiftH: { '日班': 8, '夜班': 8 }, rollDeadline: { '日班': '09:00', '夜班': '21:00' }, floors: floors, people: people, leaves: leaves, punches: punches, rolls: rolls, loans: loans };
 }
 
 /* ===== 開始 ===== */
