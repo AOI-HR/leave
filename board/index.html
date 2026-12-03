@@ -221,7 +221,7 @@
     <div id="ins" class="hide"></div>
     <div class="bar">
       <div class="grp" id="plantG"><label>廠別</label><select id="plant"></select></div>
-      <div class="grp" id="floorG"><label>樓層</label><span class="chips" id="floor"></span></div>
+      <div class="grp" id="floorG"><label>課別</label><span class="chips" id="floor"></span></div>
       <div class="grp hide" id="groupG"><label>組別</label><span class="chips" id="group"></span></div>
       <div class="grp"><label>班別</label><span class="seg" id="shift"><button data-v="all">全部</button><button data-v="日班">日班</button><button data-v="夜班">夜班</button></span></div>
       <div class="grp"><label>期間</label><span class="seg" id="pd"><button data-p="d">日</button><button data-p="w">週</button><button data-p="m">月</button><button data-p="c">自訂</button></span></div>
@@ -242,7 +242,7 @@
 
     <div class="grid2 b">
       <div class="card"><h2 id="attT">出勤</h2><div class="lg" id="attLg"></div><div id="attCh"></div></div>
-      <div class="card"><h2>各樓層出勤率 <small>點一列只看那個廠／樓層</small></h2><div class="scroll"><table id="gt"></table></div></div>
+      <div class="card"><h2>各課別出勤率 <small>點一列只看那個廠／課別</small></h2><div class="scroll"><table id="gt"></table></div></div>
       <div class="card"><h2 id="lsT">請假名單</h2><div class="scroll"><table id="ls"></table></div></div>
       <div class="card hide" id="restc"></div>
       <div class="card hide" id="wd"><h2>撤單紀錄 <small>誰、何時、撤了哪張、原因</small></h2><div class="scroll"><table id="wdt"></table></div></div>
@@ -434,7 +434,7 @@ function logout() {
   TOKEN = ''; D = null;
 }
 
-// 整理資料：日期轉日數、補齊樓層清單
+// 整理資料：日期轉日數、補齊課別清單
 function prep(d) {
   d.todayN = dn(d.today); d.fromN = dn(d.from);
   d.leaves.forEach(function (l) {
@@ -449,7 +449,7 @@ function prep(d) {
   d.leaves.forEach(function (l) { add(l.plant, l.floor); });
   d.floorList = fl;
   d.plants = []; fl.forEach(function (f) { if (d.plants.indexOf(f[0]) < 0) d.plants.push(f[0]); });
-  // 人員：[廠別, 樓層, 班別, 休息日字串, 到職日, 組別, 員編, 姓名]
+  // 人員：[廠別, 課別, 班別, 休息日字串, 到職日, 組別, 員編, 姓名]
   // 借出組（p[8]）有值＝借調中，人在借入組，名字旁標「支援」
   d.people = d.people.map(function (p) { return { plant: p[0], floor: p[1], shift: p[2], rest: p[3], hire: p[4], group: p[5] || '', emp: p[6] || '', name: p[7] || '', from: p[8] || '' }; });
   d.loans = d.loans || [];
@@ -570,7 +570,7 @@ function attChartItems(r) {
     title = '各廠出勤';
     items = D.plants.map(function (pl) { return { name: pl, p: pl, f: 'all', g: 'all' }; });
   } else if (S.floor === 'all') {
-    title = S.plant + '　各樓層出勤';
+    title = S.plant + '　各課別出勤';
     items = D.floorList.filter(function (f) { return f[0] === S.plant; }).map(function (f) {
       return { name: (f[1] || '未填'), p: S.plant, f: f[1], g: 'all' };
     });
@@ -655,7 +655,7 @@ function render() {
     .filter(function (f, i, a) { return a.indexOf(f) === i; });
   $('floorG').classList.toggle('hide', S.plant === 'all' || fls.length < 2);
   $('floor').innerHTML = ['all'].concat(fls).map(function (f) { return '<button data-f="' + esc(f) + '" class="' + (S.floor === f ? 'on' : '') + '">' + (f === 'all' ? '全部' : esc(f || '未填')) + '</button>'; }).join('');
-  // 組別：選了樓層才出現（組長只看得到自己的組）
+  // 組別：選了課別才出現（組長只看得到自己的組）
   var gps = S.floor === 'all' ? [] : groupsOf(S.plant, S.floor);
   if (gps.indexOf(S.group) < 0) S.group = 'all';
   $('groupG').classList.toggle('hide', !(gps.length > 1 || (gps.length === 1 && gps[0])));
@@ -672,7 +672,7 @@ function render() {
   var r = rangeOf(S.p, S.d), s = stats(r[0], r[1]);
   var len = r[1] - r[0] + 1;
   var pr = cus ? [S.a - len, S.a - 1] : rangeOf(S.p, shift(S.p, S.d, -1)), pv = stats(pr[0], pr[1]);
-  var who = (S.plant === 'all' ? '全部廠別' : S.plant + (S.floor === 'all' ? '' : ' ' + (S.floor || '未填樓層')) + (S.group === 'all' ? '' : ' ' + gName(S.group))) + (S.shift === 'all' ? '' : '・' + S.shift);
+  var who = (S.plant === 'all' ? '全部廠別' : S.plant + (S.floor === 'all' ? '' : ' ' + (S.floor || '未填課別')) + (S.group === 'all' ? '' : ' ' + gName(S.group))) + (S.shift === 'all' ? '' : '・' + S.shift);
   var isToday = S.p === 'd' && S.d === D.todayN;
   $('rg').textContent = who + '｜' + (S.p === 'd' ? ymd(r[0]) + '（' + WK[wd(r[0])] + '）' + (isToday ? ' 今天' : S.d > D.todayN ? ' 預計' : '') : ymd(r[0]) + ' ～ ' + ymd(r[1]) + (cus ? '（' + len + ' 天）' : ''));
 
@@ -710,7 +710,7 @@ function render() {
   $('trT').textContent = cus ? '選取期間' + (len <= 62 ? '每天' : '每週') + '一點' :
     { d: '最近 30 天', w: '最近 12 週', m: '最近 12 個月' }[S.p] + '（黃點＝目前選的' + unit + '）';
   var pts = trend();
-  $('tr').innerHTML = pts.length ? drawTrend(pts) : '<div class="empty">還沒有資料（人員表要填廠別、樓層、班別才算得出出勤率）</div>';
+  $('tr').innerHTML = pts.length ? drawTrend(pts) : '<div class="empty">還沒有資料（人員表要填廠別、課別、班別才算得出出勤率）</div>';
 
   // 假別分布
   var types = Object.keys(s.byT).sort(function (a, b) { return s.byT[b] - s.byT[a]; });
@@ -719,8 +719,8 @@ function render() {
     return '<div class="hb"><span title="' + esc(t) + '">' + esc(t) + '</span><i><b style="width:' + (s.byT[t] / mx * 100) + '%;background:' + tcol(t) + '"></b></i><em>' + fmtH(s.byT[t]) + ' 時・' + Math.round(s.byT[t] / s.h * 100) + '%</em></div>';
   }).join('') + '<p class="note">共 ' + fmtH(s.h) + ' 小時</p>' : '<div class="empty">這段期間沒有人請假</div>';
 
-  // 各樓層
-  var html = '<thead><tr><th>廠別</th><th>樓層／組別</th><th class="n mh">人數</th><th class="n mh">' + (S.p === 'd' ? '應到' : '應出勤(時)') + '</th><th class="n">請假(時)</th><th class="n">曠職</th><th>出勤率</th></tr></thead><tbody>';
+  // 各課別
+  var html = '<thead><tr><th>廠別</th><th>課別／組別</th><th class="n mh">人數</th><th class="n mh">' + (S.p === 'd' ? '應到' : '應出勤(時)') + '</th><th class="n">請假(時)</th><th class="n">曠職</th><th>出勤率</th></tr></thead><tbody>';
   var plants = S.plant === 'all' ? D.plants : [S.plant];
   function row(cls, pl, fl, gp, l1, l2) {
     var t = stats(r[0], r[1], { plant: pl, floor: fl, group: gp, shift: S.shift });
@@ -767,7 +767,7 @@ function render() {
     return '<tr><td>' + esc(x.floor || '—') + '<div class="st">' + esc(gName(x.group)) + (S.plant === 'all' ? '・' + esc(x.plant) : '') + '</div></td><td><b>' + esc(x.name) + '</b><div class="st">' + esc(x.shift) + '</div></td>' +
       '<td><span class="pill" style="background:#c5221f">曠職</span></td><td class="wrap">' + md(x.dN) + ' 整班<div class="st">點名：' + esc(x.by) + ' ' + esc(String(x.at).slice(11)) + '</div></td></tr>';
   }).join('');
-  $('ls').innerHTML = (lh || ph || ah) ? '<thead><tr><th>樓層</th><th>姓名</th><th>假別</th><th>時間</th></tr></thead><tbody>' + ah + lh + ph + '</tbody>'
+  $('ls').innerHTML = (lh || ph || ah) ? '<thead><tr><th>課別</th><th>姓名</th><th>假別</th><th>時間</th></tr></thead><tbody>' + ah + lh + ph + '</tbody>'
     : '<tbody><tr><td class="empty">沒有人請假</td></tr></tbody>';
 
   renderAlert();
@@ -779,7 +779,7 @@ function render() {
   saveView();
 }
 
-// 某個廠有人的樓層（＝課）
+// 某個廠有人的課別（＝課）
 function floorsOf(pl) { return D.floorList.filter(function (f) { return f[0] === pl && D.people.some(function (p) { return p.plant === pl && p.floor === f[1]; }); }); }
 // 「‹ 返回」要回到哪一層：組 → 課 → 廠 → 全部廠；只有一個選項的那層跳過（例如經理只有一個廠）。沒有上一層回 null
 function backTarget() {
@@ -794,8 +794,8 @@ function renderBack() {
   $('backT').textContent = b ? b.t : '';
 }
 
-// 主管的 80% 警示：可以一層一層點進去 廠 → 課（一個樓層＝一個課）→ 組 → 個人。
-// 看得到哪些廠／課由主管表「範圍」決定（伺服器只給範圍內的資料）：協理（全部）從廠開始，經理（一個廠）從課開始，課長（一個樓層）從組開始。
+// 主管的 80% 警示：可以一層一層點進去 廠 → 課（一個課別＝一個課）→ 組 → 個人。
+// 看得到哪些廠／課由主管表「範圍」決定（伺服器只給範圍內的資料）：協理（全部）從廠開始，經理（一個廠）從課開始，課長（一個課別）從組開始。
 // 點一列＝把上方篩選切到那個廠／課／組，整個看板跟著換；上面的路徑可以點回上一層。
 // 算選的那天所在的月，只算到今天（不含預排假）；班別篩選不影響。組長看下方「人員出勤率」就好，不顯示這張。
 function renderAlert() {
@@ -814,7 +814,7 @@ function renderAlert() {
     lv = '廠';
     items = D.plants.map(function (pl) { return { name: pl, go: { p: pl, f: 'all', g: 'all' }, s: stats(a, b, F(pl, 'all', 'all')) }; });
   } else if (S.floor === 'all') {
-    lv = '樓層';
+    lv = '課別';
     items = flOf(S.plant).map(function (f) { return { name: (f[1] || '未填'), go: { p: S.plant, f: f[1], g: 'all' }, s: stats(a, b, F(S.plant, f[1], 'all')) }; });
   } else {
     var gs = groupsOf(S.plant, S.floor);
@@ -895,7 +895,7 @@ function renderPR(r) {
   var show = PR_ALL ? list : bad;
   var h = '<h2>' + title + '・' + (bad.length ? '<span style="color:var(--bad)">⚠ ' + bad.length + ' 人</span>' : '沒有人') + '低於 ' + WARN + '%</small></h2>';
   if (show.length) {
-    h += '<div class="scroll"><table><thead><tr><th>樓層／組別</th><th>姓名</th><th class="n mh">應出勤(時)</th><th class="n">請假(時)</th><th class="n">曠職(時)</th><th>出勤率</th></tr></thead><tbody>' +
+    h += '<div class="scroll"><table><thead><tr><th>課別／組別</th><th>姓名</th><th class="n mh">應出勤(時)</th><th class="n">請假(時)</th><th class="n">曠職(時)</th><th>出勤率</th></tr></thead><tbody>' +
       show.map(function (x) {
         var red = x.rate < WARN, c = red ? 'var(--bad)' : col(x.rate);
         return '<tr' + (red ? ' style="background:#fdecea"' : '') + '><td>' + esc(x.p.floor || '—') + ' ' + esc(gName(x.p.group)) + (S.plant === 'all' ? '<div class="st">' + esc(x.p.plant) + '</div>' : '') + '</td>' +
@@ -981,7 +981,7 @@ function renderPending() {
     }
   };
 }
-/* 今日例假人員：人員表「輪休班別」（A 休六日、B 休日一…G 休五六）今天是休息日的人，依目前篩選（廠、樓層、組、班別） */
+/* 今日例假人員：人員表「輪休班別」（A 休六日、B 休日一…G 休五六）今天是休息日的人，依目前篩選（廠、課別、組、班別） */
 function renderRestToday() {
   var box = $('restc');
   var n = S.p === 'd' ? S.d : D.todayN, w = String(wd(n));
@@ -1007,7 +1007,7 @@ function renderRestToday() {
 function renderWithdraws() {
   var box = $('wd'), all = D.withdraws || [];
   if (!all.length) { box.classList.add('hide'); return; }
-  // 撤單紀錄沒有班別欄，只依廠別、樓層篩選
+  // 撤單紀錄沒有班別欄，只依廠別、課別篩選
   var rows = all.filter(function (x) { return (S.plant === 'all' || x.plant === S.plant) && (S.floor === 'all' || x.floor === S.floor); }).slice().reverse();
   var h = '<tr><th>時間</th><th>單號</th><th>員工</th><th>撤單人</th><th>原因</th></tr>';
   rows.forEach(function (x) {
@@ -1308,16 +1308,17 @@ function demoData() {
   var seed = 20261130;
   function R() { seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
   var now = new Date(), today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5, from = today - 400;
-  var floors = [['五股廠', '5F'], ['五股廠', '6F'], ['五股廠', '7F'], ['工四廠', '2F'], ['工四廠', '3F']];
+  var floors = [['五股廠', '生產一課(W)'], ['五股廠', '生產二課(W)'], ['五股廠', '生產三課(W)'], ['工四廠', '生產一課(L4)'], ['工四廠', '生產二課(L4)']];
   var SN = '陳林黃張李王吳劉蔡楊許鄭謝郭洪曾邱廖賴周阮', GN = '志明,淑芬,家豪,雅婷,俊傑,怡君,建宏,美玲,宗翰,佩珊,冠宇,欣怡,承恩,詩涵,柏翰,宜蓁,文雄,秀英,氏蘭,氏紅'.split(',');
   var TY = ['事假', '事假', '病假', '病假', '年假', '年假', '年假', '補休假', '家庭照顧假', '生理假'];
   var RC = ['06', '01', '12', '23', '34', '45', '56'];
   var people = [], staff = [];
+  var DG = ['COS', 'COB', 'MODULE ASSY'];   // 範例組別
   floors.forEach(function (f) {
     var n = 14 + Math.floor(R() * 10);
     for (var i = 0; i < n; i++) {
       var sh = R() < .35 ? '夜班' : '日班', rest = RC[Math.floor(R() * RC.length)], hire = R() < .08 ? today - Math.floor(R() * 200) : 0;
-      var gp = 'ABC'.charAt(Math.floor(i * 3 / n)), emp = 'T' + (10000 + staff.length * 7), nm = SN[Math.floor(R() * SN.length)] + GN[Math.floor(R() * GN.length)];
+      var gp = DG[Math.floor(i * 3 / n)], emp = 'T' + (10000 + staff.length * 7), nm = SN[Math.floor(R() * SN.length)] + GN[Math.floor(R() * GN.length)];
       people.push([f[0], f[1], sh, rest, hire, gp, emp, nm]);
       staff.push({ emp: emp, name: nm, plant: f[0], floor: f[1], group: gp, shift: sh, rest: rest, hire: hire, p: .02 + R() * .03 });
     }
@@ -1344,14 +1345,14 @@ function demoData() {
       // 過去的點名：偶爾有人曠職（今天的還沒點）
       if (n < today && n > today - 60 && R() < .006) rolls.push({ d: ymd(n), shift: s.shift, plant: s.plant, floor: s.floor, group: s.group, emp: s.emp, name: s.name, res: '曠職', by: '範例組長', at: ymd(n) + ' 08:52' });
     });  }
-  // 借調：挑幾個人借到別組（同樓層或跨樓層），期間是前天～後天；借調期間的假算在借入組（sup），原組看得到副本（cc）
+  // 借調：挑幾個人借到別組（同課別或跨課別），期間是前天～後天；借調期間的假算在借入組（sup），原組看得到副本（cc）
   leaves.forEach(function (l, i) { l.id = 'L' + (100000 + i); });
   var loans = [], lsN = today - 2, le = today + 3;
   [3, 17, 31, 46, 60, 75].forEach(function (k, j) {
     var s = staff[k % staff.length];
     if (!s || s.loaned) return;
     var other = j % 2 ? floors[(floors.findIndex(function (f) { return f[0] === s.plant && f[1] === s.floor; }) + 1) % floors.length] : [s.plant, s.floor];
-    var tg = 'ABC'.replace(s.group, '').charAt(j % 2), tp = other[0], tf = other[1];
+    var tg = DG.filter(function (g) { return g !== s.group; })[j % 2], tp = other[0], tf = other[1];
     s.loaned = 1;
     var pi = people.findIndex(function (p) { return p[6] === s.emp; });
     people[pi] = [tp, tf, s.shift, s.rest, s.hire, tg, s.emp, s.name, s.group];
@@ -1374,7 +1375,7 @@ function demoData() {
       s: ymd(lsN), e: ymd(le), who: '範例組長', can: true });
   });
   var t = new Date();
-  return { ok: true, me: { name: '範例組長', role: '組長', scope: '全部（範例）', canRoll: true, groups: floors.map(function (f) { return [f[0], f[1], 'A']; }) }, today: ymd(today), from: ymd(from),
+  return { ok: true, me: { name: '範例組長', role: '組長', scope: '全部（範例）', canRoll: true, groups: floors.map(function (f) { return [f[0], f[1], 'COS']; }) }, today: ymd(today), from: ymd(from),
     now: ymd(today) + ' ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'),
     shiftH: { '日班': 8, '夜班': 8 }, rollDeadline: { '日班': '09:00', '夜班': '21:00' }, floors: floors, people: people, leaves: leaves, punches: punches, rolls: rolls, loans: loans };
 }
