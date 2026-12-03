@@ -540,14 +540,14 @@ function attChartItems(r) {
     title = '各廠出勤';
     items = D.plants.map(function (pl) { return { name: pl, p: pl, f: 'all', g: 'all' }; });
   } else if (S.floor === 'all') {
-    title = S.plant + '　各課出勤';
+    title = S.plant + '　各樓層出勤';
     items = D.floorList.filter(function (f) { return f[0] === S.plant; }).map(function (f) {
-      return { name: (f[1] || '未填') + ' 課', p: S.plant, f: f[1], g: 'all' };
+      return { name: (f[1] || '未填'), p: S.plant, f: f[1], g: 'all' };
     });
   } else {
     var gs = groupsOf(S.plant, S.floor);
     if (S.group === 'all' && gs.length > 1) {
-      title = S.floor + ' 課　各組出勤';
+      title = (S.floor || '未填') + '　各組出勤';
       items = gs.map(function (g) { return { name: gName(g), p: S.plant, f: S.floor, g: g }; });
     } else {
       title = '本組出勤';
@@ -750,7 +750,7 @@ function render() {
 function floorsOf(pl) { return D.floorList.filter(function (f) { return f[0] === pl && D.people.some(function (p) { return p.plant === pl && p.floor === f[1]; }); }); }
 // 「‹ 返回」要回到哪一層：組 → 課 → 廠 → 全部廠；只有一個選項的那層跳過（例如經理只有一個廠）。沒有上一層回 null
 function backTarget() {
-  if (S.group !== 'all') return { p: S.plant, f: S.floor, g: 'all', t: (S.floor || '未填') + ' 課' };
+  if (S.group !== 'all') return { p: S.plant, f: S.floor, g: 'all', t: (S.floor || '未填') };
   if (S.floor !== 'all' && floorsOf(S.plant).length > 1) return { p: S.plant, f: 'all', g: 'all', t: S.plant };
   if (S.plant !== 'all' && D.plants.length > 1) return { p: 'all', f: 'all', g: 'all', t: '全部廠' };
   return null;
@@ -781,8 +781,8 @@ function renderAlert() {
     lv = '廠';
     items = D.plants.map(function (pl) { return { name: pl, go: { p: pl, f: 'all', g: 'all' }, s: stats(a, b, F(pl, 'all', 'all')) }; });
   } else if (S.floor === 'all') {
-    lv = '課';
-    items = flOf(S.plant).map(function (f) { return { name: (f[1] || '未填') + ' 課', go: { p: S.plant, f: f[1], g: 'all' }, s: stats(a, b, F(S.plant, f[1], 'all')) }; });
+    lv = '樓層';
+    items = flOf(S.plant).map(function (f) { return { name: (f[1] || '未填'), go: { p: S.plant, f: f[1], g: 'all' }, s: stats(a, b, F(S.plant, f[1], 'all')) }; });
   } else {
     var gs = groupsOf(S.plant, S.floor);
     if (S.group === 'all' && (gs.length > 1 || (gs.length === 1 && gs[0]))) {
@@ -794,7 +794,7 @@ function renderAlert() {
   var crumbs = [];
   if (D.plants.length > 1) crumbs.push('全部廠');
   if (S.plant !== 'all') crumbs.push(S.plant);
-  if (S.floor !== 'all') crumbs.push((S.floor || '未填') + ' 課');
+  if (S.floor !== 'all') crumbs.push((S.floor || '未填'));
   if (S.group !== 'all') crumbs.push(gName(S.group));
   var path = crumbs.map(function (c, i) { return i === crumbs.length - 1 ? '<b>' + esc(c) + '</b>' : esc(c); }).join(' › ');
   var me = stats(a, b, cur);
