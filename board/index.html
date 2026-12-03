@@ -223,7 +223,6 @@
     <div class="card hide" id="roll" style="margin-top:14px"></div>
     <div class="card hide" id="loan" style="margin-top:14px"></div>
     <div class="card hide" id="pend" style="margin-top:14px"></div>
-    <div class="card hide" id="restc" style="margin-top:14px"></div>
 
     <div class="kpis" id="kp"></div>
 
@@ -236,6 +235,7 @@
       <div class="card"><h2 id="attT">出勤</h2><div class="lg" id="attLg"></div><div id="attCh"></div></div>
       <div class="card"><h2>各樓層出勤率 <small>點一列只看那個廠／樓層</small></h2><div class="scroll"><table id="gt"></table></div></div>
       <div class="card"><h2 id="lsT">請假名單</h2><div class="scroll"><table id="ls"></table></div></div>
+      <div class="card hide" id="restc"></div>
       <div class="card hide" id="wd"><h2>撤單紀錄 <small>誰、何時、撤了哪張、原因</small></h2><div class="scroll"><table id="wdt"></table></div></div>
     </div>
 
@@ -961,22 +961,15 @@ function renderRestToday() {
     box.classList.remove('hide');
     return;
   }
-  var gs = {}, keys = [];
+  // 組長看板通常只有自己一組，只寫姓名、工號；畫面上同時有好幾組（例如部主管看全部）才在後面註明組別班別
+  var key = function (p) { return p.plant + ' ' + (p.floor || '') + ' ' + gName(p.group) + '・' + (p.shift || ''); };
+  var multi = list.some(function (p) { return key(p) !== key(list[0]); });
+  list = list.slice().sort(function (a, b) { return key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : (a.emp < b.emp ? -1 : 1); });
+  var h = '<h2>' + title + ' <small>' + list.length + ' 人</small></h2><div class="scroll"><table><tr><th>姓名</th><th>工號</th>' + (multi ? '<th>組別</th>' : '') + '</tr>';
   list.forEach(function (p) {
-    var k = p.plant + ' ' + (p.floor || '未填') + ' ' + gName(p.group) + '・' + (p.shift || '未填班別');
-    if (!gs[k]) { gs[k] = []; keys.push(k); }
-    gs[k].push(p);
+    h += '<tr><td>' + esc(p.name || '（未填姓名）') + '</td><td>' + esc(p.emp) + '</td>' + (multi ? '<td class="st">' + esc(key(p)) + '</td>' : '') + '</tr>';
   });
-  keys.sort();
-  var restTxt = function (r) { return r.split('').map(function (c) { return WK[+c]; }).join(''); };
-  var h = '<h2>' + title + ' <small>' + list.length + ' 人・依人員表「輪休班別」（A 休六日、B 休日一…）</small></h2>';
-  keys.forEach(function (k) {
-    h += '<div style="margin:8px 0 4px;font-weight:600">' + esc(k) + '　<span class="st">' + gs[k].length + ' 人</span></div><div style="display:flex;flex-wrap:wrap;gap:6px 14px">' +
-      gs[k].map(function (p) {
-        return '<span>' + esc(p.name || '（未填姓名）') + ' <small class="st">' + esc(p.emp) + '・休' + esc(restTxt(p.rest)) + (p.from ? '・支援' : '') + '</small></span>';
-      }).join('') + '</div>';
-  });
-  box.innerHTML = h;
+  box.innerHTML = h + '</table></div>';
   box.classList.remove('hide');
 }
 
