@@ -920,14 +920,14 @@ function proofLinks(s) {
 function renderPending() {
   var box = $('pend'), list = D.pending || [];
   if (!list.length) { box.classList.add('hide'); box.innerHTML = ''; return; }
-  var h = '<h2>待審核假單 <small>' + list.length + ' 張，同意後進部助理待辦</small></h2><div class="scroll"><table>' +
+  var h = '<h2>待審核假單 <small>' + list.length + ' 張，同意後進部助理待辦</small>' +
+    ' <button data-a="approveAll" style="margin-left:8px">全部同意（' + list.length + ' 張）</button></h2><div class="scroll"><table>' +
     '<tr><th>單號</th><th>員工</th><th>假別</th><th>時間</th><th>事由</th><th>班別</th><th>證明</th><th>送出</th><th></th></tr>';
   list.forEach(function (x) {
     h += '<tr><td>' + esc(x.id) + '</td><td>' + esc(x.name) + '<br><small>' + esc(x.plant + ' ' + x.floor) + '</small></td>' +
       '<td>' + esc(x.type) + '</td><td>' + esc(x.s) + ' ～ ' + esc(x.e) + '</td><td>' + esc(x.why) + '</td>' +
       '<td>' + esc(x.shift) + '</td><td>' + proofLinks(x.proof) + '</td><td>' + esc(x.sent) + '</td>' +
-      '<td><button data-a="approve" data-id="' + esc(x.id) + '">同意</button> <button data-a="return" data-id="' + esc(x.id) + '">退回</button> ' +
-      '<button data-a="withdraw" data-id="' + esc(x.id) + '">撤單</button></td></tr>';
+      '<td><button data-a="approve" data-id="' + esc(x.id) + '">同意</button> <button data-a="return" data-id="' + esc(x.id) + '">退回</button></td></tr>';
   });
   box.innerHTML = h + '</table></div>';
   box.classList.remove('hide');
@@ -935,9 +935,14 @@ function renderPending() {
     var b = ev.target.closest ? ev.target.closest('button[data-a]') : null;
     if (!b) return;
     var a = b.getAttribute('data-a'), id = b.getAttribute('data-id'), reason = '';
+    if (a === 'approveAll') {
+      if (!confirm('一次同意這 ' + list.length + ' 張假單？同意後都會進部助理待辦。')) return;
+      call({ act: 'approve', user: USER, token: TOKEN, ids: list.map(function (x) { return x.id; }) }, 'roll');
+      return;
+    }
     if (a === 'approve') { if (!confirm('同意這張假單？同意後會進部助理待辦。')) return; }
     else {
-      reason = prompt(a === 'return' ? '退回原因（員工會收到這段）：' : '撤單原因（會寫進撤單紀錄）：', '');
+      reason = prompt('退回原因（員工會收到這段）：', '');
       if (reason == null || !reason.trim()) return;
     }
     call({ act: a, user: USER, token: TOKEN, id: id, reason: reason.trim() }, 'roll');
