@@ -222,6 +222,7 @@
 
     <div class="card hide" id="roll" style="margin-top:14px"></div>
     <div class="card hide" id="loan" style="margin-top:14px"></div>
+    <div class="card hide" id="pend" style="margin-top:14px"></div>
 
     <div class="kpis" id="kp"></div>
 
@@ -234,6 +235,7 @@
       <div class="card"><h2 id="attT">出勤</h2><div class="lg" id="attLg"></div><div id="attCh"></div></div>
       <div class="card"><h2>各樓層出勤率 <small>點一列只看那個廠／樓層</small></h2><div class="scroll"><table id="gt"></table></div></div>
       <div class="card"><h2 id="lsT">請假名單</h2><div class="scroll"><table id="ls"></table></div></div>
+      <div class="card hide" id="wd"><h2>撤單紀錄 <small>誰、何時、撤了哪張、原因</small></h2><div class="scroll"><table id="wdt"></table></div></div>
     </div>
 
     <div class="card hide" id="al" style="margin-top:14px"></div>
@@ -653,6 +655,8 @@ function render() {
   // 點名只有組長有；課長以上看「需要注意」和各組曠職
   var rollInfo = isToday && D.me.canRoll ? renderRoll() : (($('roll').classList.add('hide')), isToday ? rollTodo() : null);
   renderLoan();
+  renderPending();
+  renderWithdraws();
   $('kp').innerHTML =
     tile('出勤率' + (S.d > D.todayN || (S.p !== 'd' && r[1] > D.todayN) ? '（含預排假）' : ''),
       s.rate == null ? '—' : s.rate.toFixed(1) + '<small>%</small>',
@@ -907,6 +911,51 @@ function rollCount() {
   });
   return { real: real, pending: pending };
 }
+/* 待審核假單（組長：同意／退回／撤單）。範圍已由後端過濾，這裡只顯示 */
+function proofLinks(s) {
+  var urls = String(s || '').split(/[\s,，]+/).filter(function (u) { return /^https:\/\//.test(u); });
+  if (!urls.length) return '<span class="st">未附</span>';
+  return urls.map(function (u, i) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">證明' + (urls.length > 1 ? (i + 1) : '') + '</a>'; }).join(' ');
+}
+function renderPending() {
+  var box = $('pend'), list = D.pending || [];
+  if (!list.length) { box.classList.add('hide'); box.innerHTML = ''; return; }
+  var h = '<h2>待審核假單 <small>' + list.length + ' 張，同意後進部助理待辦</small></h2><div class="scroll"><table>' +
+    '<tr><th>單號</th><th>員工</th><th>假別</th><th>時間</th><th>事由</th><th>證明</th><th>送出</th><th></th></tr>';
+  list.forEach(function (x) {
+    h += '<tr><td>' + esc(x.id) + '</td><td>' + esc(x.name) + '<br><small>' + esc(x.plant + ' ' + x.floor) + '</small></td>' +
+      '<td>' + esc(x.type) + '</td><td>' + esc(x.s) + ' ～ ' + esc(x.e) + '</td><td>' + esc(x.why) + '</td>' +
+      '<td>' + proofLinks(x.proof) + '</td><td>' + esc(x.sent) + '</td>' +
+      '<td><button data-a="approve" data-id="' + esc(x.id) + '">同意</button> <button data-a="return" data-id="' + esc(x.id) + '">退回</button> ' +
+      '<button data-a="withdraw" data-id="' + esc(x.id) + '">撤單</button></td></tr>';
+  });
+  box.innerHTML = h + '</table></div>';
+  box.classList.remove('hide');
+  box.onclick = function (ev) {
+    var b = ev.target.closest ? ev.target.closest('button[data-a]') : null;
+    if (!b) return;
+    var a = b.getAttribute('data-a'), id = b.getAttribute('data-id'), reason = '';
+    if (a === 'approve') { if (!confirm('同意這張假單？同意後會進部助理待辦。')) return; }
+    else {
+      reason = prompt(a === 'return' ? '退回原因（員工會收到這段）：' : '撤單原因（會寫進撤單紀錄）：', '');
+      if (reason == null || !reason.trim()) return;
+    }
+    call({ act: a, user: USER, token: TOKEN, id: id, reason: reason.trim() }, 'roll');
+  };
+}
+function renderWithdraws() {
+  var box = $('wd'), all = D.withdraws || [];
+  if (!all.length) { box.classList.add('hide'); return; }
+  var rows = all.filter(function (x) { return match(x); }).slice().reverse();
+  var h = '<tr><th>時間</th><th>單號</th><th>員工</th><th>撤單人</th><th>原因</th></tr>';
+  rows.forEach(function (x) {
+    h += '<tr><td>' + esc(x.t) + '</td><td>' + esc(x.id) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.who) +
+      '（' + esc(x.role) + '）</td><td>' + esc(x.why) + '</td></tr>';
+  });
+  $('wdt').innerHTML = h;
+  box.classList.remove('hide');
+}
+
 function renderRoll() {
   var n = D.todayN, box = $('roll');
   // 今天有請假的人不在點名單上
