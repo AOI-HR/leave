@@ -223,6 +223,7 @@
     <div class="card hide" id="roll" style="margin-top:14px"></div>
     <div class="card hide" id="loan" style="margin-top:14px"></div>
     <div class="card hide" id="pend" style="margin-top:14px"></div>
+    <div class="card hide" id="restc" style="margin-top:14px"></div>
 
     <div class="kpis" id="kp"></div>
 
@@ -656,6 +657,7 @@ function render() {
   var rollInfo = isToday && D.me.canRoll ? renderRoll() : (($('roll').classList.add('hide')), isToday ? rollTodo() : null);
   renderLoan();
   renderPending();
+  renderRestToday();
   renderWithdraws();
   $('kp').innerHTML =
     tile('出勤率' + (S.d > D.todayN || (S.p !== 'd' && r[1] > D.todayN) ? '（含預排假）' : ''),
@@ -948,6 +950,36 @@ function renderPending() {
     call({ act: a, user: USER, token: TOKEN, id: id, reason: reason.trim() }, 'roll');
   };
 }
+/* 今日例假人員：人員表「輪休班別」（A 休六日、B 休日一…G 休五六）今天是休息日的人，依目前篩選（廠、樓層、組、班別） */
+function renderRestToday() {
+  var box = $('restc');
+  var n = S.p === 'd' ? S.d : D.todayN, w = String(wd(n));
+  var list = D.people.filter(function (p) { return match(p) && (!p.hire || p.hire <= n) && p.rest && p.rest.indexOf(w) >= 0; });
+  var title = (n === D.todayN ? '今日例假人員' : ymd(n) + '（' + WK[wd(n)] + '）例假人員');
+  if (!list.length) {
+    box.innerHTML = '<h2>' + title + ' <small>沒有人輪休</small></h2>';
+    box.classList.remove('hide');
+    return;
+  }
+  var gs = {}, keys = [];
+  list.forEach(function (p) {
+    var k = p.plant + ' ' + (p.floor || '未填') + ' ' + gName(p.group) + '・' + (p.shift || '未填班別');
+    if (!gs[k]) { gs[k] = []; keys.push(k); }
+    gs[k].push(p);
+  });
+  keys.sort();
+  var restTxt = function (r) { return r.split('').map(function (c) { return WK[+c]; }).join(''); };
+  var h = '<h2>' + title + ' <small>' + list.length + ' 人・依人員表「輪休班別」（A 休六日、B 休日一…）</small></h2>';
+  keys.forEach(function (k) {
+    h += '<div style="margin:8px 0 4px;font-weight:600">' + esc(k) + '　<span class="st">' + gs[k].length + ' 人</span></div><div style="display:flex;flex-wrap:wrap;gap:6px 14px">' +
+      gs[k].map(function (p) {
+        return '<span>' + esc(p.name || '（未填姓名）') + ' <small class="st">' + esc(p.emp) + '・休' + esc(restTxt(p.rest)) + (p.from ? '・支援' : '') + '</small></span>';
+      }).join('') + '</div>';
+  });
+  box.innerHTML = h;
+  box.classList.remove('hide');
+}
+
 function renderWithdraws() {
   var box = $('wd'), all = D.withdraws || [];
   if (!all.length) { box.classList.add('hide'); return; }
