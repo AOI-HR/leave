@@ -921,11 +921,11 @@ function renderPending() {
   var box = $('pend'), list = D.pending || [];
   if (!list.length) { box.classList.add('hide'); box.innerHTML = ''; return; }
   var h = '<h2>待審核假單 <small>' + list.length + ' 張，同意後進部助理待辦</small></h2><div class="scroll"><table>' +
-    '<tr><th>單號</th><th>員工</th><th>假別</th><th>時間</th><th>事由</th><th>證明</th><th>送出</th><th></th></tr>';
+    '<tr><th>單號</th><th>員工</th><th>假別</th><th>時間</th><th>事由</th><th>班別</th><th>證明</th><th>送出</th><th></th></tr>';
   list.forEach(function (x) {
     h += '<tr><td>' + esc(x.id) + '</td><td>' + esc(x.name) + '<br><small>' + esc(x.plant + ' ' + x.floor) + '</small></td>' +
       '<td>' + esc(x.type) + '</td><td>' + esc(x.s) + ' ～ ' + esc(x.e) + '</td><td>' + esc(x.why) + '</td>' +
-      '<td>' + proofLinks(x.proof) + '</td><td>' + esc(x.sent) + '</td>' +
+      '<td>' + esc(x.shift) + '</td><td>' + proofLinks(x.proof) + '</td><td>' + esc(x.sent) + '</td>' +
       '<td><button data-a="approve" data-id="' + esc(x.id) + '">同意</button> <button data-a="return" data-id="' + esc(x.id) + '">退回</button> ' +
       '<button data-a="withdraw" data-id="' + esc(x.id) + '">撤單</button></td></tr>';
   });
@@ -946,7 +946,8 @@ function renderPending() {
 function renderWithdraws() {
   var box = $('wd'), all = D.withdraws || [];
   if (!all.length) { box.classList.add('hide'); return; }
-  var rows = all.filter(function (x) { return match(x); }).slice().reverse();
+  // 撤單紀錄沒有班別欄，只依廠別、樓層篩選
+  var rows = all.filter(function (x) { return (S.plant === 'all' || x.plant === S.plant) && (S.floor === 'all' || x.floor === S.floor); }).slice().reverse();
   var h = '<tr><th>時間</th><th>單號</th><th>員工</th><th>撤單人</th><th>原因</th></tr>';
   rows.forEach(function (x) {
     h += '<tr><td>' + esc(x.t) + '</td><td>' + esc(x.id) + '</td><td>' + esc(x.name) + '</td><td>' + esc(x.who) +
@@ -1209,7 +1210,7 @@ function restoreView() {
     setC(D.todayN - len + 1, D.todayN);
     if (v.plant && (v.plant === 'all' || D.plants.indexOf(v.plant) >= 0)) S.plant = v.plant;
     if (v.floor && (v.floor === 'all' || D.floorList.some(function (f) { return f[0] === S.plant && f[1] === v.floor; }))) S.floor = v.floor;
-    if (v.shift) S.shift = v.shift;
+    // 班別篩選不沿用上次的（避免日班、夜班組長共用裝置時互相看不到），每次打開都是「全部」
     if (v.group != null && S.floor !== 'all' && groupsOf(S.plant, S.floor).indexOf(v.group) >= 0) S.group = v.group;
   } catch (e) {}
 }
