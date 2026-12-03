@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
@@ -231,6 +231,7 @@
     </div>
 
     <div class="grid2 b">
+      <div class="card"><h2 id="attT">出勤</h2><div class="lg" id="attLg"></div><div id="attCh"></div></div>
       <div class="card"><h2>各樓層出勤率 <small>點一列只看那個廠／樓層</small></h2><div class="scroll"><table id="gt"></table></div></div>
       <div class="card"><h2 id="lsT">請假名單</h2><div class="scroll"><table id="ls"></table></div></div>
     </div>
@@ -531,6 +532,88 @@ function rateBar(v) {
   return '<div class="rb"><i><b style="width:' + w + '%;background:' + col(v) + '"></b></i><span style="color:' + col(v) + '">' + v.toFixed(1) + '%</span></div>';
 }
 
+/* ===== 出勤長條圖：每個單位一組（請假／實到／應到），黃線為出勤率（右軸）。
+   顯示哪一層跟著上方篩選的範圍走：協理看廠 → 點廠看課 → 點課看組；組長只會看到自己的組。 ===== */
+function attChartItems(r) {
+  var items = [], title;
+  if (S.plant === 'all') {
+    title = '各廠出勤';
+    items = D.plants.map(function (pl) { return { name: pl, p: pl, f: 'all', g: 'all' }; });
+  } else if (S.floor === 'all') {
+    title = S.plant + '　各課出勤';
+    items = D.floorList.filter(function (f) { return f[0] === S.plant; }).map(function (f) {
+      return { name: (f[1] || '未填') + ' 課', p: S.plant, f: f[1], g: 'all' };
+    });
+  } else {
+    var gs = groupsOf(S.plant, S.floor);
+    if (S.group === 'all' && gs.length > 1) {
+      title = S.floor + ' 課　各組出勤';
+      items = gs.map(function (g) { return { name: gName(g), p: S.plant, f: S.floor, g: g }; });
+    } else {
+      title = '本組出勤';
+      var g1 = S.group !== 'all' ? S.group : (gs[0] || 'all');
+      items = [{ name: (S.floor || '未填') + ' ' + gName(g1), p: S.plant, f: S.floor, g: g1 }];
+    }
+  }
+  items.forEach(function (x) {
+    var t = stats(r[0], r[1], { plant: x.p, floor: x.f, group: x.g, shift: S.shift });
+    var lv = {}, ab = {};
+    t.rows.forEach(function (y) { lv[y.l.emp || y.l.name] = 1; });
+    t.abs.forEach(function (y) { ab[y.emp || y.name] = 1; });
+    x.hc = t.hc;
+    x.lv = Object.keys(lv).length;
+    x.ab = Object.keys(ab).length;
+    x.real = Math.max(0, t.hc - x.lv - x.ab);
+    x.rate = t.rate;
+  });
+  return { title: title, items: items };
+}
+function attDrawChart(r) {
+  var c = attChartItems(r);
+  $('attT').innerHTML = c.title + ' <small>人數（長條）・出勤率（黃線，右軸）</small>';
+  var SW = function (c) { return '<i style="display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px;background:' + c + '"></i>'; };
+  $('attLg').innerHTML = '<div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:#555;margin:0 0 8px">' +
+    '<span>' + SW('#ED7D31') + '請假</span><span>' + SW('#A5A5A5') + '實到</span><span>' + SW('#4472C4') + '應到</span><span>' + SW('#FFC000') + '出勤率（右軸）</span></div>';
+  if (!c.items.length) { $('attCh').innerHTML = '<div class="empty">沒有可以顯示的單位</div>'; return; }
+  var W = Math.max(300, Math.round($('attCh').clientWidth || 660)), H = W < 500 ? 250 : 290;
+  var L = 44, RA = 46, T = 18, B = 52;
+  var mx = 0; c.items.forEach(function (x) { mx = Math.max(mx, x.hc); });
+  var steps = [1, 2, 5, 10, 20, 25, 50, 100, 200], step = 1, k;
+  for (k = 0; k < steps.length; k++) { if (mx / steps[k] <= 6) { step = steps[k]; break; } }
+  var topV = Math.max(step, Math.ceil(mx * 1.2 / step) * step);
+  function Y(v) { return T + (H - T - B) * (1 - v / topV); }
+  function YR(v) { return T + (H - T - B) * (1 - v / 100); }
+  var n = c.items.length, gw = (W - L - RA) / n, bw = Math.max(8, Math.min(26, gw / 4.5));
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="display:block">';
+  for (var v = 0; v <= topV; v += step) {
+    s += '<line x1="' + L + '" x2="' + (W - RA) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" stroke="#eeeaf4"/>' +
+      '<text x="' + (L - 6) + '" y="' + (Y(v) + 4) + '" font-size="11" fill="#6b6580" text-anchor="end">' + v + '</text>';
+  }
+  for (var p = 0; p <= 100; p += 20) {
+    s += '<text x="' + (W - RA + 6) + '" y="' + (YR(p) + 4) + '" font-size="11" fill="#6b6580">' + p + '%</text>';
+  }
+  c.items.forEach(function (x, i) {
+    var cx = L + gw * (i + 0.5);
+    s += '<g class="gi" style="cursor:pointer" data-p="' + esc(x.p) + '" data-f="' + esc(x.f) + '" data-g="' + esc(x.g) + '">' +
+      '<rect x="' + (L + gw * i) + '" y="' + T + '" width="' + gw + '" height="' + (H - T - B) + '" fill="transparent"/>';
+    [[x.lv, '#ED7D31'], [x.real, '#A5A5A5'], [x.hc, '#4472C4']].forEach(function (vv, j) {
+      var bx = cx + (j - 1) * (bw + 3) - bw / 2, y = Y(vv[0]);
+      s += '<rect x="' + bx + '" y="' + y + '" width="' + bw + '" height="' + (Y(0) - y) + '" fill="' + vv[1] + '"/>' +
+        '<text x="' + (bx + bw / 2) + '" y="' + (y - 4) + '" font-size="11" fill="#27223a" text-anchor="middle">' + vv[0] + '</text>';
+    });
+    s += '<text x="' + cx + '" y="' + (H - 26) + '" font-size="12" fill="#27223a" text-anchor="middle">' + esc(x.name) + '</text>' + '</g>';
+  });
+  var pts = c.items.map(function (x, i) { return x.rate == null ? null : [L + gw * (i + 0.5), YR(x.rate), x.rate]; }).filter(Boolean);
+  if (pts.length) {
+    s += '<path d="' + pts.map(function (q, i) { return (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join('') + '" fill="none" stroke="#FFC000" stroke-width="2.5"/>';
+    pts.forEach(function (q) {
+      s += '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="4.5" fill="#FFC000" stroke="#fff" stroke-width="1.5"/>' +
+        '<text x="' + q[0] + '" y="' + (q[1] - 9) + '" font-size="12" font-weight="700" fill="#7a5a00" text-anchor="middle">' + q[2].toFixed(1) + '%</text>';
+    });
+  }
+  $('attCh').innerHTML = s + '</svg>';
+}
+
 function render() {
   $('who').innerHTML = esc(D.me.name) + '<br>' + esc(D.me.scope);
   // 篩選列
@@ -625,6 +708,7 @@ function render() {
   });
   if (plants.length > 1) html += row('tot', 'all', 'all', 'all', '全部', '合計');
   $('gt').innerHTML = html + '</tbody>';
+  attDrawChart(r);
 
   // 名單
   var rows = s.rows.slice().sort(function (a, b) { return a.l.s < b.l.s ? -1 : a.l.s > b.l.s ? 1 : (a.l.plant + a.l.floor).localeCompare(b.l.plant + b.l.floor); });
@@ -1038,6 +1122,10 @@ $('dB').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { setC(S
 $('dt').onchange = function () { var n = dn(this.value); if (!isNaN(n)) { S.d = clampD(n); render(); } };
 function clampD(n) { return Math.max(D.fromN, Math.min(D.todayN + 90, n)); }
 $('backBtn').onclick = function () { var b = backTarget(); if (b) { S.plant = b.p; S.floor = b.f; S.group = b.g; render(); } };
+$('attCh').onclick = function (e) {
+  var g = e.target.closest('g.gi'); if (!g) return;
+  S.plant = g.dataset.p; S.floor = g.dataset.f; S.group = g.dataset.g || 'all'; render();
+};
 $('gt').onclick = function (e) { var tr = e.target.closest('tr[data-p]'); if (tr) { S.plant = tr.dataset.p; S.floor = tr.dataset.f; S.group = tr.dataset.g || 'all'; render(); } };
 $('rf').onclick = function () { refresh(true); };
 var tip = $('tip');
