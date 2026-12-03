@@ -165,6 +165,15 @@
     td.wrap{white-space:normal;min-width:96px}
     .grp>label{min-width:28px}
   }
+  /* 自己的確認視窗：確定在左、取消在右（手機內建 confirm/prompt 的按鈕順序改不了） */
+  .askbg{position:fixed;inset:0;background:rgba(20,14,40,.45);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px}
+  .askbx{background:#fff;color:var(--ink);border-radius:14px;max-width:420px;width:100%;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+  .askbx p{margin:0 0 12px;white-space:pre-wrap;line-height:1.55}
+  .askbx textarea{width:100%;box-sizing:border-box;min-height:80px;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;margin-bottom:12px}
+  .askbt{display:flex;gap:10px}
+  .askbt button{flex:1;min-height:44px;border-radius:10px;font-size:16px;font-weight:700;border:1px solid var(--line);background:#fff;color:var(--ink)}
+  .askbt .ok{background:var(--brand);border-color:var(--brand);color:#fff}
+  .askbt .ok:disabled{opacity:.45}
 </style>
 </head>
 <body>
@@ -262,6 +271,23 @@ var REFRESH_MIN = 5;      // 畫面開著時，每幾分鐘自動更新
 var WK = '日一二三四五六';
 function $(i) { return document.getElementById(i); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+// 確認視窗（取代 confirm／prompt）：確定在左、取消在右。ask(訊息, cb) → cb() 只在按確定時呼叫；
+// opt.input 為 true 時多一個輸入框，cb(輸入的文字)，沒填不能按確定
+function ask(msg, cb, opt) {
+  opt = opt || {};
+  var bg = document.createElement('div');
+  bg.className = 'askbg';
+  bg.innerHTML = '<div class="askbx" role="dialog" aria-modal="true"><p>' + esc(msg) + '</p>' +
+    (opt.input ? '<textarea placeholder="' + esc(opt.placeholder || '') + '"></textarea>' : '') +
+    '<div class="askbt"><button type="button" class="ok">' + esc(opt.ok || '確定') + '</button><button type="button" class="no">取消</button></div></div>';
+  document.body.appendChild(bg);
+  var ta = bg.querySelector('textarea'), ok = bg.querySelector('.ok');
+  var close = function () { if (bg.parentNode) bg.parentNode.removeChild(bg); };
+  if (ta) { ok.disabled = true; ta.oninput = function () { ok.disabled = !ta.value.trim(); }; setTimeout(function () { ta.focus(); }, 50); }
+  ok.onclick = function () { var v = ta ? ta.value.trim() : true; if (ta && !v) return; close(); cb(v); };
+  bg.querySelector('.no').onclick = close;
+  bg.onclick = function (ev) { if (ev.target === bg) close(); };
+}
 // 日期一律用「日數」（1970/01/01 = 0），跟後端一樣，不受時區影響
 function dn(s) { var m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(s || ''); return m ? Date.UTC(+m[1], m[2] - 1, +m[3]) / 864e5 : NaN; }
 function dd(n) { var d = new Date(n * 864e5); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }; }
@@ -355,13 +381,14 @@ $('pf').onsubmit = function (e) {
 $('forgot').onclick = function () {
   var acc = $('acc').value.trim();
   if (!acc) { $('lerr').textContent = '請先在「帳號」欄輸入你的公司信箱（或 @ 前面），再按「忘記密碼？」'; $('acc').focus(); return; }
-  if (!confirm('要寄驗證碼到 ' + (acc.indexOf('@') < 0 ? acc + '@…' : acc) + ' 嗎？')) return;
-  $('forgot').disabled = true; $('lerr').textContent = '寄送中…';
-  post({ act: 'forgot', user: acc }).then(function (d) {
-    $('forgot').disabled = false;
-    $('lerr').textContent = d.msg || '已寄出';
-    $('pw').value = ''; $('pw').placeholder = '密碼或信裡的驗證碼'; $('pw').focus();
-  }).catch(function (e) { $('forgot').disabled = false; $('lerr').textContent = '連不上伺服器（' + e.message + '）'; });
+  ask('要寄驗證碼到 ' + (acc.indexOf('@') < 0 ? acc + '@…' : acc) + ' 嗎？', function () {
+    $('forgot').disabled = true; $('lerr').textContent = '寄送中…';
+    post({ act: 'forgot', user: acc }).then(function (d) {
+      $('forgot').disabled = false;
+      $('lerr').textContent = d.msg || '已寄出';
+      $('pw').value = ''; $('pw').placeholder = '密碼或信裡的驗證碼'; $('pw').focus();
+    }).catch(function (e) { $('forgot').disabled = false; $('lerr').textContent = '連不上伺服器（' + e.message + '）'; });
+  }, { ok: '寄出' });
 };
 $('pcancel').onclick = function () { $('login').classList.add('hide'); $('app').classList.remove('hide'); };
 
@@ -936,18 +963,22 @@ function renderPending() {
   box.onclick = function (ev) {
     var b = ev.target.closest ? ev.target.closest('button[data-a]') : null;
     if (!b) return;
-    var a = b.getAttribute('data-a'), id = b.getAttribute('data-id'), reason = '';
+    var a = b.getAttribute('data-a'), id = b.getAttribute('data-id');
     if (a === 'approveAll') {
-      if (!confirm('一次同意這 ' + list.length + ' 張假單？同意後都會進部助理待辦。')) return;
-      call({ act: 'approve', user: USER, token: TOKEN, ids: list.map(function (x) { return x.id; }) }, 'roll');
+      ask('一次同意這 ' + list.length + ' 張假單？同意後都會進部助理待辦。', function () {
+        call({ act: 'approve', user: USER, token: TOKEN, ids: list.map(function (x) { return x.id; }) }, 'roll');
+      }, { ok: '全部同意' });
       return;
     }
-    if (a === 'approve') { if (!confirm('同意這張假單？同意後會進部助理待辦。')) return; }
-    else {
-      reason = prompt('退回原因（員工會收到這段）：', '');
-      if (reason == null || !reason.trim()) return;
+    if (a === 'approve') {
+      ask('同意這張假單？同意後會進部助理待辦。', function () {
+        call({ act: a, user: USER, token: TOKEN, id: id, reason: '' }, 'roll');
+      }, { ok: '同意' });
+    } else {
+      ask('退回原因（員工會收到這段）：', function (reason) {
+        call({ act: a, user: USER, token: TOKEN, id: id, reason: reason }, 'roll');
+      }, { ok: '退回', input: true, placeholder: '例如：證明不清楚，請重新上傳' });
     }
-    call({ act: a, user: USER, token: TOKEN, id: id, reason: reason.trim() }, 'roll');
   };
 }
 /* 今日例假人員：人員表「輪休班別」（A 休六日、B 休日一…G 休五六）今天是休息日的人，依目前篩選（廠、樓層、組、班別） */
@@ -1032,10 +1063,11 @@ function renderRoll() {
     d.querySelector('.rgo').onclick = function () {
       var a = k.split('|'), pres = [], abs = [];
       [].forEach.call(cbs, function (x) { if (x.checked) pres.push(x.value); else abs.push(x.parentNode.textContent); });
-      if (!confirm(a[0] + ' ' + a[1] + ' ' + gName(a[2]) + '・' + a[3] + '\n有到 ' + pres.length + ' 人，沒到 ' + abs.length + ' 人' + (abs.length ? '（會記為曠職）' : '') + '。\n確定送出？')) return;
-      if (DEMO) { alert('（範例）點名單已送出'); return; }
-      call({ act: 'roll', user: USER, token: TOKEN, date: D.today, plant: a[0], floor: a[1], group: a[2], shift: a[3], present: pres }, 'roll')
-        .then(function (res) { if (res && res.ok) alert('點名單已送出'); });
+      ask(a[0] + ' ' + a[1] + ' ' + gName(a[2]) + '・' + a[3] + '\n有到 ' + pres.length + ' 人，沒到 ' + abs.length + ' 人' + (abs.length ? '（會記為曠職）' : '') + '。\n確定送出？', function () {
+        if (DEMO) { alert('（範例）點名單已送出'); return; }
+        call({ act: 'roll', user: USER, token: TOKEN, date: D.today, plant: a[0], floor: a[1], group: a[2], shift: a[3], present: pres }, 'roll')
+          .then(function (res) { if (res && res.ok) alert('點名單已送出'); });
+      }, { ok: '送出' });
     };
   });
   return { todo: todo };
@@ -1160,22 +1192,24 @@ function renderLoan() {
       if (e < s) return alert('歸還日期不能早於開始日期');
       if (LOAN_PICK.some(function (x) { return loanSameGroup(x, tgt); })) return alert('有人本來就在這個組，請取消勾選');
       var n = LOAN_PICK.length;
-      if (!confirm('借入 ' + tgt.floor + ' ' + gName(tgt.group) + '，共 ' + n + ' 人：\n' +
+      ask('借入 ' + tgt.floor + ' ' + gName(tgt.group) + '，共 ' + n + ' 人：\n' +
         LOAN_PICK.map(function (x) { return x.name + '（' + x.emp + '，' + x.floor + ' ' + gName(x.group) + '）'; }).join('\n') +
-        '\n' + s + ' ～ ' + e + '\n確定送出？（會寄信通知原組組長）')) return;
-      if (DEMO) { LOAN_PICK = []; LOAN_LAST = []; alert('（範例）借調單已送出（' + n + ' 人），已通知原組組長'); render(); return; }
-      call({ act: 'loan', user: USER, token: TOKEN, emps: LOAN_PICK.map(function (x) { return x.emp; }).join(','),
-        tp: tgt.plant, tf: tgt.floor, tg: tgt.group, start: s.replace(/-/g, '/'), end: e.replace(/-/g, '/') }, 'roll')
-        .then(function (res) {
-          if (res && res.ok) { LOAN_PICK = []; LOAN_LAST = []; LOAN_SEQ++; if ($('lQ')) $('lQ').value = ''; alert('借調單已送出（' + n + ' 人），已通知原組組長'); }
-        });
+        '\n' + s + ' ～ ' + e + '\n確定送出？（會寄信通知原組組長）', function () {
+        if (DEMO) { LOAN_PICK = []; LOAN_LAST = []; alert('（範例）借調單已送出（' + n + ' 人），已通知原組組長'); render(); return; }
+        call({ act: 'loan', user: USER, token: TOKEN, emps: LOAN_PICK.map(function (x) { return x.emp; }).join(','),
+          tp: tgt.plant, tf: tgt.floor, tg: tgt.group, start: s.replace(/-/g, '/'), end: e.replace(/-/g, '/') }, 'roll')
+          .then(function (res) {
+            if (res && res.ok) { LOAN_PICK = []; LOAN_LAST = []; LOAN_SEQ++; if ($('lQ')) $('lQ').value = ''; alert('借調單已送出（' + n + ' 人），已通知原組組長'); }
+          });
+      }, { ok: '送出' });
     };
   }
   [].forEach.call(box.querySelectorAll('button[data-end]'), function (b) {
     b.onclick = function () {
-      if (!confirm('確定收回？從今天起回原組。')) return;
-      call({ act: 'loanend', user: USER, token: TOKEN, id: b.getAttribute('data-end') }, 'roll')
-        .then(function (res) { if (res && res.ok) alert('已收回，從今天起回原組'); });
+      ask('確定收回？從今天起回原組。', function () {
+        call({ act: 'loanend', user: USER, token: TOKEN, id: b.getAttribute('data-end') }, 'roll')
+          .then(function (res) { if (res && res.ok) alert('已收回，從今天起回原組'); });
+      }, { ok: '收回' });
     };
   });
 }
@@ -1225,7 +1259,7 @@ $('mb').onclick = function (e) {
     (DEMO ? '' : '<button class="mi" id="mPw">修改密碼</button><button class="mi" id="mOut">登出</button>');
   m.classList.remove('hide');
   if ($('mPw')) $('mPw').onclick = function () { m.classList.add('hide'); showSetPw('change'); };
-  if ($('mOut')) $('mOut').onclick = function () { if (confirm('確定登出？下次要重新輸入帳號密碼。')) { logout(); location.replace(location.pathname); } };
+  if ($('mOut')) $('mOut').onclick = function () { ask('確定登出？下次要重新輸入帳號密碼。', function () { logout(); location.replace(location.pathname); }, { ok: '登出' }); };
 };
 document.addEventListener('click', function (e) { if (!e.target.closest('#menu')) $('menu').classList.add('hide'); });
 
