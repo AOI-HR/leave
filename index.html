@@ -65,6 +65,26 @@
   qs.delete('openExternalBrowser');
   var q = qs.toString();
   var url = APP_URL + (q ? '?' + q : '');
+  // 2026/12/07 幫 Apps Script 頁面記住資料（記住驗證碼、員編、廠別課別、語言）：
+  // iPhone 會清掉 iframe 裡（Google 那邊）存的資料，關掉 APP 再開就忘了；外殼這邊存得住。
+  // 只收 Apps Script 頁面（*-script.googleusercontent.com）的訊息，只存這幾個欄位
+  var LS_KEYS = { auth: 1, me: 1, lang: 1, plant: 1, floor: 1 }, LS_PRE = 'aoiApp.';
+  window.addEventListener('message', function(e){
+    var d = e.data;
+    if (!d || typeof d !== 'object' || !d.aoiLS || !e.source) return;
+    if (!/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(e.origin)) return;
+    try {
+      if (d.aoiLS === 'get') {
+        var o = {};
+        for (var k in LS_KEYS) { var v = localStorage.getItem(LS_PRE + k); if (v !== null) o[k] = v; }
+        e.source.postMessage({ aoiLS: 'data', d: o }, e.origin);
+      } else if (LS_KEYS[d.k]) {
+        if (d.aoiLS === 'set') localStorage.setItem(LS_PRE + d.k, String(d.v).slice(0, 20000));
+        else if (d.aoiLS === 'del') localStorage.removeItem(LS_PRE + d.k);
+      }
+    } catch (x) {}
+  });
+
   var f = document.getElementById('app'), ld = document.getElementById('ld'), alt = document.getElementById('alt');
   alt.href = url;
   f.addEventListener('load', function(){ ld.style.opacity = 0; setTimeout(function(){ ld.style.display = 'none'; }, 300); });
