@@ -261,7 +261,7 @@
 <script>
 /* ===== 設定 ===== */
 // Apps Script 網頁應用程式網址（跟請假 APP 同一個）
-var API = 'https://script.google.com/macros/s/AKfycbwkuBr5zFQLLExKBs0fzfCvdhN97tHU92s3MWWnWLHAnMoKWPvlZc5CS4WcnhgG73PMkw/exec';
+var API = 'https://script.google.com/macros/s/AKfycby_A6iVFxMtRyse7HTGDHMQzvFCFoyFV6PfZRq8uJqzkOVs685ZU4MxYYFujA5nuNNJ4A/exec';
 var TARGET = 96;          // 出勤率目標線（%），可依公司標準修改
 var WARN = 80;            // 個人出勤率低於這個（%）標紅色警示
 var PR_ALL = false;       // 人員出勤率卡：是否列出全部的人
@@ -941,10 +941,10 @@ function rollCount() {
   return { real: real, pending: pending };
 }
 /* 待審核假單（組長：同意／退回／撤單）。範圍已由後端過濾，這裡只顯示 */
+// 2026/12/04 個資：看板只顯示有沒有附證明（後端只給份數，不給連結）
 function proofLinks(s) {
-  var urls = String(s || '').split(/[\s,，]+/).filter(function (u) { return /^https:\/\//.test(u); });
-  if (!urls.length) return '<span class="st">未附</span>';
-  return urls.map(function (u, i) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">證明' + (urls.length > 1 ? (i + 1) : '') + '</a>'; }).join(' ');
+  var n = typeof s === 'number' ? s : String(s || '').split(/[\s,，]+/).filter(function (u) { return /^https:\/\//.test(u); }).length;
+  return n ? '已附' + (n > 1 ? ' ' + n + ' 份' : '') : '<span class="st">未附</span>';
 }
 function renderPending() {
   var box = $('pend'), list = D.pending || [];
